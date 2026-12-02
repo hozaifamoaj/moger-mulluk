@@ -32,6 +32,10 @@ export const TRAFFIC_TEXTURE: Record<TrafficVehicleType, string> = {
   barrier: 'sprite-traffic-barrier',
 };
 
+// Decorative far-carriageway traffic: just a faint silhouette and a pair of
+// headlights, so it reads as scenery rather than as vehicles.
+export const AMBIENT_TEXTURE = 'sprite-ambient-lights';
+
 export const PEDESTRIAN_TEXTURE = {
   waiting: 'sprite-ped-waiting',
   walking: 'sprite-ped-walking',
@@ -208,6 +212,18 @@ export function buildSprites(scene: Phaser.Scene): void {
   drawBus(g, PLAYER_TEXTURE.bus, VEHICLES.bus.width, VEHICLES.bus.length, 0x4dabf7);
   drawRickshaw(g, TRAFFIC_TEXTURE.rickshaw, TRAFFIC.rickshaw.width, TRAFFIC.rickshaw.length);
   drawCng(g, TRAFFIC_TEXTURE.cng, TRAFFIC.cng.width, TRAFFIC.cng.length);
+
+  // Oncoming headlight pair; the front faces +y (toward the player), so the lights are at the bottom.
+  g.clear();
+  g.fillStyle(0x000000, 0.35);
+  g.fillRoundedRect(4, 0, 26, 40, 6);
+  g.fillStyle(0xfff2c0, 0.25);
+  g.fillCircle(9, 36, 8);
+  g.fillCircle(25, 36, 8);
+  g.fillStyle(0xfff6d8, 1);
+  g.fillCircle(9, 36, 3);
+  g.fillCircle(25, 36, 3);
+  g.generateTexture(AMBIENT_TEXTURE, 34, 44);
 
   drawPedestrian(g, PEDESTRIAN_TEXTURE.waiting, 0xffcc00);
   drawPedestrian(g, PEDESTRIAN_TEXTURE.walking, 0xff9966);

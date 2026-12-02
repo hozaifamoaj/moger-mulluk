@@ -7,7 +7,7 @@ import { KeyboardInput } from '../ui/KeyboardInput';
 import { TouchInput } from '../ui/TouchInput';
 import { getSettings, type Language } from '../settings';
 import { FONT_FAMILY, t } from '../ui/strings';
-import { PEDESTRIAN_TEXTURE, PLAYER_TEXTURE, TRAFFIC_TEXTURE } from '../ui/sprites';
+import { AMBIENT_TEXTURE, PEDESTRIAN_TEXTURE, PLAYER_TEXTURE, TRAFFIC_TEXTURE } from '../ui/sprites';
 import { AudioDirector } from '../ui/audioDirector';
 import { getAllBests } from '../vehicles';
 import { updateSidePanels } from '../ui/sidePanels';
@@ -43,7 +43,7 @@ const COLORS = {
   hornBarCharging: 0x555555,
 } as const;
 const BARRIER_STRIPE = 24; // px: length of each hazard stripe along the divider
-const OPPOSITE_SHADE_ALPHA = 0.3;
+const OPPOSITE_SHADE_ALPHA = 0.5;
 const LANE_MARKING = { dash: 40, gap: 40, width: 3 } as const;
 const CAMERA_PLAYER_SCREEN_FRACTION = 0.7; // §build-plan M2: car sits at ~70% of screen height
 // §10.1 HUD layout, on a solid top bar so it never overlaps traffic: score and
@@ -55,11 +55,10 @@ const HEALTH_BAR = { x: 12, y: 82, width: 220, height: 24 } as const;
 const HORN_BAR = { x: 250, y: 82, width: 160, height: 24 } as const;
 const HUD_FONT_BOLD = { fontFamily: FONT_FAMILY, fontStyle: 'bold' } as const;
 const LOW_TIME_SECONDS = 30; // timer turns red below this
-// Decorative oncoming traffic on the opposite carriageway: pure presentation
-// (no collision, not part of the sim), so the "wrong side" isn't an empty road.
-// Dimmed and tinted so it reads as scenery on the far side of the barrier, not a drivable lane.
-const AMBIENT = { count: 9, speedMin: 230, speedMax: 330, spawnAbove: 500, despawnBelow: 300, alpha: 0.4, tint: 0x8890a0 } as const;
-const AMBIENT_TEXTURES = [TRAFFIC_TEXTURE.car, TRAFFIC_TEXTURE.car, TRAFFIC_TEXTURE.cng, TRAFFIC_TEXTURE.bus] as const;
+// Decorative far-carriageway scenery: faint silhouettes with oncoming headlights
+// behind the barrier. Pure presentation (no collision, not part of the sim), and
+// deliberately not shaped like the vehicles you share the road with.
+const AMBIENT = { count: 10, speedMin: 230, speedMax: 330, spawnAbove: 500, despawnBelow: 300, alpha: 0.8 } as const;
 const BLINK_INTERVAL_MS = 100; // §8.1: player sprite blinks while invulnerable
 const HEAT_FLASH_MS = 1000; // §10.1: heat stars flash this long after the level rises
 // §6: overbridge is a cosmetic-only structure (never collidable, §6/§8) drawn
@@ -608,11 +607,10 @@ export class GameScene extends Phaser.Scene {
     this.ambient = [];
     for (let i = 0; i < AMBIENT.count; i++) {
       const sprite = this.add
-        .sprite(0, 0, AMBIENT_TEXTURES[i % AMBIENT_TEXTURES.length])
+        .sprite(0, 0, AMBIENT_TEXTURE)
         .setOrigin(0.5)
-        .setRotation(Math.PI) // facing the player: they drive toward +y
-        .setAlpha(AMBIENT.alpha)
-        .setTint(AMBIENT.tint);
+        .setScale(0.8 + (i % 3) * 0.25, 1 + (i % 2) * 0.5)
+        .setAlpha(AMBIENT.alpha);
       this.ambient.push({ sprite, speed: AMBIENT.speedMin + Math.random() * (AMBIENT.speedMax - AMBIENT.speedMin) });
       this.placeAmbient(this.ambient[i], true);
     }
