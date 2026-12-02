@@ -1,5 +1,5 @@
 import type { Input, PlayerVehicleState, VehicleConfig } from './types';
-import { STEERING, VEHICLE_COLLISION } from './config';
+import { MOVEMENT, STEERING, VEHICLE_COLLISION } from './config';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -43,8 +43,34 @@ export function stepVehicle(
   config: VehicleConfig,
   dt: number,
 ): PlayerVehicleState {
-  const accel = input.throttle * config.acceleration - input.brake * config.braking;
-  const speed = clamp(state.speed + accel * dt, -config.reverseMax, config.maxSpeed);
+  let speed = state.speed;
+  let reverseHold = 0;
+
+  if (input.brake) {
+    if (speed > 0) {
+      // Braking while rolling forward stops at exactly 0; it never flips the
+      // car into reverse by itself.
+      speed = Math.max(0, speed - config.braking * dt);
+    } else {
+      // At rest (or already reversing): reverse only after the brake has been
+      // held for MOVEMENT.reverseHoldSeconds (§3.2 "hold when stopped").
+      reverseHold = state.reverseHold + dt;
+      if (reverseHold >= MOVEMENT.reverseHoldSeconds || speed < 0) {
+        speed = Math.max(-config.reverseMax, speed - config.acceleration * dt);
+      } else {
+        speed = 0;
+      }
+    }
+  } else if (input.throttle) {
+    speed = Math.min(config.maxSpeed, speed + config.acceleration * dt);
+  } else if (speed !== 0) {
+    // Coasting: rolling friction slows the car to a true standstill.
+    const drag = MOVEMENT.coastDrag * dt;
+    speed = Math.abs(speed) <= drag || Math.abs(speed) < MOVEMENT.restSpeedEpsilon ? 0 : speed - Math.sign(speed) * drag;
+  }
+
+  // Also covers the speed cap dropping (low-health penalty) below current speed.
+  speed = clamp(speed, -config.reverseMax, config.maxSpeed);
 
   const steerRateRad = config.steerRate * DEG_TO_RAD;
   const heading = state.heading + steerRateRad * input.steer * turnFactor(speed, config.maxSpeed) * dt;
@@ -52,7 +78,7 @@ export function stepVehicle(
   const x = state.x + Math.sin(heading) * speed * dt;
   const y = state.y - Math.cos(heading) * speed * dt;
 
-  return { ...state, x, y, heading, speed };
+  return { ...state, x, y, heading, speed, reverseHold };
 }
 
 function clamp(value: number, min: number, max: number): number {

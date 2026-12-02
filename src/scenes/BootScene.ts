@@ -18,6 +18,9 @@ export class BootScene extends Phaser.Scene {
     const client = getClient();
     if (client) void flushPending(client);
 
+    // Re-measure the canvas before the first interactive screen appears, so
+    // Play/Settings receive clicks on the very first load.
+    this.scale.refresh();
     this.scene.start('Menu');
   }
 }

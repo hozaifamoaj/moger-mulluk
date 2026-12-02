@@ -33,6 +33,7 @@ function freshRickshaw(overrides: Partial<TrafficVehicleState> = {}): TrafficVeh
     direction: 1,
     lastBusStopY: null,
     nearMissGiven: false,
+    contactTimer: 0,
     ...overrides,
   };
 }

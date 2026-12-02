@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTrafficPool } from '../../src/sim/traffic';
-import { despawnBehindPlayer, fillInitialTraffic, spawnTraffic } from '../../src/sim/spawner';
+import { densityRamp, despawnBehindPlayer, fillInitialTraffic, spawnTraffic } from '../../src/sim/spawner';
 import { Rng } from '../../src/sim/rng';
 import { SPAWN, VEHICLES, MOTORCYCLE_WRONG_WAY } from '../../src/sim/config';
 import { computeRoadEdges } from '../../src/sim/road';
@@ -35,6 +35,7 @@ describe('despawnBehindPlayer', () => {
       direction: 1,
       lastBusStopY: null,
       nearMissGiven: false,
+      contactTimer: 0,
     };
     const near: TrafficVehicleState = { ...far, y: SPAWN.behindPlayerDespawnDistance - 1 };
     const traffic = [far, near];
@@ -174,5 +175,80 @@ describe('spawnTraffic', () => {
       expect(vehicle.cruiseSpeed).toBe(MOTORCYCLE_WRONG_WAY.speed);
       expect(vehicle.drift).toBeNull();
     }
+  });
+});
+
+describe('feedback fixes: fair, lane-aligned spawning', () => {
+  const edges = computeRoadEdges();
+  const leftX = edges.footpathPlayerRightX;
+  const startPlayer = { x: 0, y: map.totalLength - 200, width: VEHICLES.car.width, length: VEHICLES.car.length };
+
+  it('places every spawned vehicle at a lane centre, never on a lane line', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const traffic = createTrafficPool();
+      fillInitialTraffic(traffic, new Rng(seed), startPlayer, map);
+      for (const v of traffic.filter((t) => t.active)) {
+        const offset = (v.x - leftX) % 90;
+        expect(offset).toBeCloseTo(45, 5);
+      }
+    }
+  });
+
+  it('uses every lane, including the rightmost', () => {
+    const seen = new Set<number>();
+    for (let seed = 1; seed <= 30; seed++) {
+      const traffic = createTrafficPool();
+      fillInitialTraffic(traffic, new Rng(seed), startPlayer, map);
+      for (const v of traffic.filter((t) => t.active)) seen.add(Math.floor((v.x - leftX) / 90));
+    }
+    expect([...seen].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('keeps the start clear: nothing within SPAWN.startClearDistance ahead of the player', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const traffic = createTrafficPool();
+      fillInitialTraffic(traffic, new Rng(seed), startPlayer, map);
+      for (const v of traffic.filter((t) => t.active)) {
+        expect(startPlayer.y - v.y).toBeGreaterThanOrEqual(SPAWN.startClearDistance);
+      }
+    }
+  });
+
+  it('never fills all lanes in one window, so a gap always exists', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const traffic = createTrafficPool();
+      fillInitialTraffic(traffic, new Rng(seed), { ...startPlayer, y: map.totalLength - 10000 }, map);
+      const active = traffic.filter((t) => t.active);
+      for (const a of active) {
+        const lanes = new Set(
+          active.filter((b) => Math.abs(a.y - b.y) <= SPAWN.passableWindow / 2).map((b) => Math.floor((b.x - leftX) / 90)),
+        );
+        expect(lanes.size).toBeLessThan(3);
+      }
+    }
+  });
+
+  it('ramps density from the start fraction up to 100% over the ramp distance', () => {
+    expect(densityRamp(0)).toBeCloseTo(SPAWN.rampStartFraction, 10);
+    expect(densityRamp(SPAWN.rampDistance / 2)).toBeGreaterThan(SPAWN.rampStartFraction);
+    expect(densityRamp(SPAWN.rampDistance)).toBe(1);
+    expect(densityRamp(SPAWN.rampDistance * 5)).toBe(1);
+  });
+
+  it('spawns fewer vehicles at the start than later in the route', () => {
+    const early = createTrafficPool();
+    fillInitialTraffic(early, new Rng(7), startPlayer, map);
+    const late = createTrafficPool();
+    fillInitialTraffic(late, new Rng(7), { ...startPlayer, y: map.totalLength - 10000 }, map);
+    expect(early.filter((t) => t.active).length).toBeLessThan(late.filter((t) => t.active).length);
+  });
+});
+
+describe('collision tunnelling invariant', () => {
+  it('the fastest possible closing speed moves less than the smallest vehicle dimension per step', () => {
+    const fastestPlayer = Math.max(VEHICLES.car.maxSpeed, VEHICLES.motorcycle.maxSpeed);
+    const fastestClosing = fastestPlayer + MOTORCYCLE_WRONG_WAY.speed; // head-on wrong-way motorcycle
+    const smallestDimension = Math.min(VEHICLES.car.width, VEHICLES.motorcycle.width, 14);
+    expect(fastestClosing / 60).toBeLessThan(smallestDimension);
   });
 });

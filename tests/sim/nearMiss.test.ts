@@ -13,6 +13,7 @@ function playerAt(x: number, overrides: Partial<PlayerVehicleState> = {}): Playe
     speed: car.maxSpeed * (NEAR_MISS.speedThreshold + 0.1),
     health: car.health,
     kerbCooldown: 0,
+    reverseHold: 0,
     fineActive: false,
     ...overrides,
   };
@@ -34,6 +35,7 @@ function trafficAt(x: number, overrides: Partial<TrafficVehicleState> = {}): Tra
     direction: 1,
     lastBusStopY: null,
     nearMissGiven: false,
+    contactTimer: 0,
     ...overrides,
   };
 }

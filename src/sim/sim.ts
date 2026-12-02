@@ -1,6 +1,6 @@
 import type { Input, PedestrianState, PlayableVehicleId, SimEvent, SimState, TrafficVehicleState } from './types';
 import type { RouteMap } from './map';
-import { VEHICLES } from './config';
+import { JAM, ROAD, TRAFFIC_RULES, VEHICLES } from './config';
 import { stepVehicle, applyHealthPenalty } from './vehicle';
 import {
   resolveRoadContact,
@@ -36,17 +36,19 @@ export class Sim {
   private readonly _pedestrianSpawnTimers: number[];
   private readonly _map: RouteMap;
   private readonly _config: (typeof VEHICLES)[PlayableVehicleId];
+  private readonly _startY: number;
   private _state: SimState;
 
   constructor(
     seed: number,
     map: RouteMap = createDefaultTestMap(),
-    startY: number = map.totalLength,
+    startY: number = map.totalLength - ROAD.startPadding,
     vehicleId: PlayableVehicleId = 'car',
   ) {
     this._seed = seed;
     this._rng = new Rng(seed);
     this._map = map;
+    this._startY = startY;
     this._config = VEHICLES[vehicleId];
 
     const edges = computeRoadEdges(map.laneCountAt(startY));
@@ -76,6 +78,7 @@ export class Sim {
         health: this._config.health,
         kerbCooldown: 0,
         fineActive: false,
+        reverseHold: 0,
       },
       traffic: this._traffic,
       pedestrians: this._pedestrians,
@@ -88,6 +91,7 @@ export class Sim {
       runStatus: 'playing',
       failReason: null,
       stars: 0,
+      timerFrozen: false,
     };
   }
 
@@ -107,7 +111,14 @@ export class Sim {
     if (this._state.runStatus !== 'playing') return [];
 
     const effectiveConfig = applyHealthPenalty(this._config, this._state.player.health);
-    const movedPlayer = stepVehicle(this._state.player, input, effectiveConfig, dt);
+    const steppedPlayer = stepVehicle(this._state.player, input, effectiveConfig, dt);
+    // The road has a start edge: reversing stops at the wall instead of
+    // driving off into the void behind the start line.
+    const startWallY = this._startY + ROAD.startPadding - this._config.length / 2;
+    const movedPlayer =
+      steppedPlayer.y > startWallY
+        ? { ...steppedPlayer, y: startWallY, speed: Math.max(0, steppedPlayer.speed) }
+        : steppedPlayer;
     const { state: playerAfterRoad, events: roadEvents } = resolveRoadContact(
       movedPlayer,
       this._config,
@@ -170,7 +181,9 @@ export class Sim {
     );
     spawnPedestrians(this._pedestrians, this._rng, this._map, this._pedestrianSpawnTimers, dt);
 
-    const elapsedSeconds = this._state.elapsedSeconds + dt;
+    // Feedback fix: stuck behind a vehicle in a jam zone freezes the timer.
+    const timerFrozen = JAM.freezeTimerWhenBlocked && this.isBlockedInJam(playerAfterFine);
+    const elapsedSeconds = this._state.elapsedSeconds + (timerFrozen ? 0 : dt);
     const scoredEvents = [...collisionEvents, ...nearMissEvents, ...fineEvents];
     const scoreDelta = scoredEvents.reduce((sum, event) => sum + scoreForEvent(event), 0);
     const collisionCount =
@@ -204,6 +217,7 @@ export class Sim {
       runStatus,
       failReason,
       stars,
+      timerFrozen,
     };
 
     return [
@@ -215,5 +229,20 @@ export class Sim {
       ...pedestrianHitEvents,
       ...runEvents,
     ];
+  }
+
+  // True when the player is (almost) stopped inside a jam zone with a vehicle
+  // directly ahead, so the jam rather than the player is what's holding them.
+  private isBlockedInJam(player: { x: number; y: number; speed: number }): boolean {
+    if (!this._map.jamSpeedCapAt(player.y)) return false;
+    if (Math.abs(player.speed) > JAM.blockedSpeed) return false;
+
+    for (const vehicle of this._traffic) {
+      if (!vehicle.active || vehicle.y >= player.y) continue;
+      const gap = player.y - this._config.length / 2 - (vehicle.y + vehicle.length / 2);
+      if (gap > JAM.blockedLookAhead) continue;
+      if (Math.abs(vehicle.x - player.x) < this._config.width / 2 + vehicle.width / 2 + TRAFFIC_RULES.sidewaysClearanceMargin) return true;
+    }
+    return false;
   }
 }

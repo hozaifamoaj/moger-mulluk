@@ -22,16 +22,25 @@ const game = new Phaser.Game({
   scene: [BootScene, MenuScene, VehicleSelectScene, SettingsScene, GameScene, PauseScene, ResultsScene, LeaderboardScene],
 });
 
-// §3.5: the game pauses automatically when the browser tab is hidden.
+// §3.5: the game pauses automatically when the browser tab is hidden or the
+// window loses focus. This opens the normal Pause overlay on the running Game
+// scene rather than silently pausing it: a silently paused scene is no longer
+// "active", so the old resume-on-visible loop never found it and the game
+// stayed frozen with no way back.
+function pauseIfPlaying(): void {
+  const game_ = game.scene.getScene('Game') as GameScene | null;
+  if (game_ && game.scene.isActive('Game')) game_.requestPause();
+}
 document.addEventListener('visibilitychange', () => {
-  for (const scene of game.scene.getScenes(true)) {
-    if (document.hidden) {
-      scene.scene.pause();
-    } else {
-      scene.scene.resume();
-    }
-  }
+  if (document.hidden) pauseIfPlaying();
 });
+window.addEventListener('blur', pauseIfPlaying);
+
+// Phaser sizes the canvas once at boot; if the page layout settles afterwards
+// (fonts, scrollbars, mobile address bar) pointer coordinates can be off until
+// a manual refresh. Re-measure once everything has loaded and on every resize.
+window.addEventListener('load', () => game.scale.refresh());
+window.addEventListener('resize', () => game.scale.refresh());
 
 // Expose the game instance for Playwright e2e tests (see e2e/). `import.meta.env.DEV`
 // is replaced at build time, so this branch — and the reference to `game` — is dropped

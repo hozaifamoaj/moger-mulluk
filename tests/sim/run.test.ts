@@ -11,6 +11,7 @@ function makePlayer(overrides: Partial<PlayerVehicleState> = {}): PlayerVehicleS
     speed: 0,
     health: 100,
     kerbCooldown: 0,
+    reverseHold: 0,
     fineActive: false,
     ...overrides,
   };

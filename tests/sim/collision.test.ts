@@ -19,6 +19,7 @@ function stateAt(x: number, overrides: Partial<PlayerVehicleState> = {}): Player
     speed: car.maxSpeed * 0.5,
     health: car.health,
     kerbCooldown: 0,
+    reverseHold: 0,
     fineActive: false,
     ...overrides,
   };
@@ -263,6 +264,7 @@ function trafficAt(x: number, overrides: Partial<TrafficVehicleState> = {}): Tra
     direction: 1,
     lastBusStopY: null,
     nearMissGiven: false,
+    contactTimer: 0,
     ...overrides,
   };
 }
@@ -323,8 +325,51 @@ describe('resolveVehicleCollisions', () => {
     expect(next.speed).toBe(player.speed);
     expect(next.x).not.toBe(player.x); // still pushed apart by the mtv
     expect(invulnerability).toBeCloseTo(0.5 - dt, 10);
-    expect(events).toContainEqual({ type: 'vehicleCollision', healthLost: 0, trafficId: 0 });
+    expect(events).toEqual([]); // no event, so no crash sound or point cost
     expect(vehicle.stopTimer).toBe(0); // not re-paused by a no-damage push-apart
+  });
+
+  it('counts one hit, not many, while the player stays in contact with the same vehicle', () => {
+    // Player drives into a stopped bus-sized vehicle and keeps pushing for 3s,
+    // well past the 1s invulnerability window.
+    const bus = trafficAt(0, { y: -70, width: 60, length: 150, speed: 0 });
+    let player = stateAt(0, { speed: 200 });
+    let invuln = 0;
+    let hits = 0;
+
+    for (let i = 0; i < 180; i++) {
+      player = { ...player, speed: Math.max(player.speed, 150) }; // keeps flooring it
+      const result = resolveVehicleCollisions(player, [bus], invuln, car, dt);
+      player = result.state;
+      invuln = result.invulnerability;
+      hits += result.events.filter((e) => e.collisionClass !== undefined).length;
+    }
+
+    expect(hits).toBe(1);
+  });
+
+  it('does not let the player keep driving into a slower vehicle ahead', () => {
+    const ahead = trafficAt(0, { y: -60, speed: 50 });
+    const player = stateAt(0, { speed: 200 });
+
+    const { state: next } = resolveVehicleCollisions(player, [ahead], 0, car, dt);
+
+    expect(next.speed).toBeLessThanOrEqual(50);
+  });
+
+  it('registers a new hit once contact has been broken for the re-hit cooldown', () => {
+    const vehicle = trafficAt(0, { y: -60, speed: 0 });
+    const first = resolveVehicleCollisions(stateAt(0, { speed: 200 }), [vehicle], 0, car, dt);
+    expect(first.events.some((e) => e.collisionClass !== undefined)).toBe(true);
+
+    // Clear of the vehicle for longer than the cooldown.
+    const away = stateAt(0, { y: 500, speed: 0 });
+    for (let i = 0; i < Math.ceil(VEHICLE_COLLISION.rehitCooldownSeconds / dt) + 1; i++) {
+      resolveVehicleCollisions(away, [vehicle], 0, car, dt);
+    }
+
+    const again = resolveVehicleCollisions(stateAt(0, { speed: 200 }), [vehicle], 0, car, dt);
+    expect(again.events.some((e) => e.collisionClass !== undefined)).toBe(true);
   });
 });
 

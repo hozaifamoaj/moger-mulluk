@@ -181,29 +181,40 @@ export function resolveVehicleCollisions(
   for (let i = 0; i < traffic.length; i++) {
     const vehicle = traffic[i];
     if (!vehicle.active) continue;
-    if (Math.abs(vehicle.y - y) > config.length / 2 + vehicle.length / 2 + COLLISION_SCAN_MARGIN) continue;
+    if (Math.abs(vehicle.y - y) > config.length / 2 + vehicle.length / 2 + COLLISION_SCAN_MARGIN) {
+      vehicle.contactTimer = Math.max(0, vehicle.contactTimer - dt);
+      continue;
+    }
 
     const rect: RotatedRect = { x, y, halfWidth: config.width / 2, halfLength: config.length / 2, heading: player.heading };
     const result = satOverlap(rect, trafficRect(vehicle));
-    if (!result.overlap) continue;
+    if (!result.overlap) {
+      vehicle.contactTimer = Math.max(0, vehicle.contactTimer - dt);
+      continue;
+    }
 
     x += result.mtv.x;
     y += result.mtv.y;
 
-    if (remainingInvuln > 0) {
-      // §8.1 rule 4: still pushed apart, but no further health/point cost.
-      events.push({ type: 'vehicleCollision', healthLost: 0, trafficId: i });
-      continue;
-    }
+    // Feedback fix: sitting against a vehicle must not keep re-hitting it. A
+    // vehicle already in contact (or recently so) is the same hit continuing:
+    // separated, but no new event, damage or points. The player also can't
+    // keep driving into something slower ahead of it — it takes that
+    // vehicle's speed instead of grinding on it.
+    const impactSpeed = speed;
+    const continuing = vehicle.contactTimer > 0;
+    vehicle.contactTimer = VEHICLE_COLLISION.rehitCooldownSeconds;
+    if (vehicle.y < y && vehicle.direction === 1 && speed > vehicle.speed) speed = Math.max(0, vehicle.speed);
+    if (continuing || remainingInvuln > 0) continue;
 
-    const playerVelX = Math.sin(player.heading) * speed;
-    const playerVelY = -Math.cos(player.heading) * speed;
+    const playerVelX = Math.sin(player.heading) * impactSpeed;
+    const playerVelY = -Math.cos(player.heading) * impactSpeed;
     const relativeSpeed = Math.hypot(playerVelX, playerVelY + vehicle.speed);
     const collisionClass = classify(relativeSpeed);
     const healthLost = healthLossFor(collisionClass);
 
     health = Math.max(0, health - healthLost);
-    speed *= speedMultiplierFor(collisionClass);
+    speed = Math.min(speed, impactSpeed) * speedMultiplierFor(collisionClass);
     vehicle.stopTimer = VEHICLE_COLLISION.hitVehiclePauseSeconds;
     remainingInvuln = VEHICLE_COLLISION.invulnerabilitySeconds;
 

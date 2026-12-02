@@ -16,6 +16,9 @@ const MAP_URL = 'assets/maps/mohakhali-banani.json';
 // §3.5: a brief non-interactive delay before the sim starts stepping — the
 // timer (which only advances inside Sim.step) correctly doesn't count it.
 const COUNTDOWN_SECONDS = 3;
+// How long "GO!" stays on screen once the sim has started (the timer starts
+// at GO, not before).
+const GO_FLASH_SECONDS = 0.8;
 
 // Road/HUD colors. Vehicle and pedestrian visuals are sprites from
 // src/ui/sprites.ts (rule 13) — sizes and positions come from
@@ -83,6 +86,7 @@ export class GameScene extends Phaser.Scene {
   private accumulatorMs = 0;
   private isPaused = false;
   private countdownRemaining = COUNTDOWN_SECONDS;
+  private goFlashRemaining = 0;
   private countdownText!: Phaser.GameObjects.Text;
   private scoreSpeedText!: Phaser.GameObjects.Text;
   private timerText!: Phaser.GameObjects.Text;
@@ -104,6 +108,7 @@ export class GameScene extends Phaser.Scene {
     this.isPaused = false;
     this.ended = false;
     this.countdownRemaining = COUNTDOWN_SECONDS;
+    this.goFlashRemaining = GO_FLASH_SECONDS;
     this.accumulatorMs = 0;
     this.wasBraking = false;
     this.vehicleId = data?.vehicleId ?? 'car';
@@ -116,7 +121,7 @@ export class GameScene extends Phaser.Scene {
 
     const seedParam = new URLSearchParams(window.location.search).get('seed');
     const seed = seedParam !== null && seedParam !== '' ? Number(seedParam) : Date.now();
-    this.sim = new Sim(seed, this.map, this.map.totalLength, this.vehicleId);
+    this.sim = new Sim(seed, this.map, undefined, this.vehicleId);
     this.keyboardInput = new KeyboardInput(this);
     this.touchInput = this.sys.game.device.input.touch ? new TouchInput(this) : null;
 
@@ -259,12 +264,19 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     if (this.countdownRemaining > 0) {
-      this.countdownRemaining -= deltaMs / 1000;
-      this.countdownText.setText(this.countdownRemaining > 0 ? Math.ceil(this.countdownRemaining).toString() : 'GO!');
+      this.countdownRemaining -= Math.min(deltaMs, SIM.maxFrameDeltaMs) / 1000;
+      this.countdownText.setText(this.countdownRemaining > 0 ? Math.ceil(this.countdownRemaining).toString() : '');
       this.render();
+      // The first frame that crosses zero must not step the sim with the
+      // leftover frame time: the clock starts exactly at GO.
       return;
     }
-    if (this.countdownText.text !== '') this.countdownText.setText('');
+
+    // "GO!" overlays the first moments of the run; the sim is already live.
+    if (this.goFlashRemaining > 0) {
+      this.goFlashRemaining -= deltaMs / 1000;
+      this.countdownText.setText(this.goFlashRemaining > 0 ? t('go', this.language) : '');
+    }
 
     this.accumulatorMs += Math.min(deltaMs, SIM.maxFrameDeltaMs);
     const stepMs = SIM.stepSeconds * 1000;
@@ -361,6 +373,13 @@ export class GameScene extends Phaser.Scene {
   // Read by PauseScene's Restart button so the chosen vehicle survives a restart.
   get currentVehicleId(): PlayableVehicleId {
     return this.vehicleId;
+  }
+
+  // Used by main.ts when the tab is hidden or loses focus: opens the normal
+  // Pause overlay (instead of silently freezing), so the player resumes on
+  // purpose and nothing moves while they're away.
+  requestPause(): void {
+    this.pauseGame();
   }
 
   // Called by PauseScene's Resume button after it resumes this scene.
@@ -507,7 +526,13 @@ export class GameScene extends Phaser.Scene {
   private drawRoad(): void {
     const graphics = this.add.graphics();
 
-    for (const { topY, bottomY, segment } of this.map.segmentRanges) {
+    const ranges = this.map.segmentRanges;
+    for (let index = 0; index < ranges.length; index++) {
+      const { segment } = ranges[index];
+      // The road runs a screen-height past both ends of the route so nothing
+      // black ever shows behind the start line or beyond the finish.
+      const topY = ranges[index].topY + (index === 0 ? DISPLAY.height : 0);
+      const bottomY = ranges[index].bottomY - (index === ranges.length - 1 ? DISPLAY.height : 0);
       const edges = computeRoadEdges(segment.lanes);
       const height = topY - bottomY;
 

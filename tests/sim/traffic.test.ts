@@ -1,3 +1,4 @@
+import { computeRoadEdges } from '../../src/sim/road';
 import { describe, expect, it } from 'vitest';
 import { stepTraffic } from '../../src/sim/traffic';
 import {
@@ -40,6 +41,7 @@ function freshVehicle(overrides: Partial<TrafficVehicleState> = {}): TrafficVehi
     direction: 1,
     lastBusStopY: null,
     nearMissGiven: false,
+    contactTimer: 0,
     ...overrides,
   };
 }
@@ -101,25 +103,27 @@ describe('stepTraffic', () => {
   });
 
   it('cancels a sideways shift (and does not move laterally) when the target space is blocked', () => {
+    const laneOneX = computeRoadEdges().footpathPlayerRightX + 45;
     const shifting = freshVehicle({
-      x: 100,
+      x: laneOneX,
       y: 1000,
       speed: 0,
       sidewaysShift: { remainingTriggerDistance: 0, magnitude: 40, side: 1, progress: 0, speed: TRAFFIC_RULES.sidewaysMoveSpeed },
     });
     // Occupies the space the shift would move into, directly alongside.
-    const blocker = freshVehicle({ x: 100 + 40, y: 1000, speed: 0 });
+    const blocker = freshVehicle({ x: laneOneX + 40, y: 1000, speed: 0 });
     const traffic = [shifting, blocker];
 
     stepTraffic(traffic, [0, 1], farPlayer, [], dt, map, freshRng());
 
     expect(shifting.sidewaysShift).toBeNull();
-    expect(shifting.x).toBe(100);
+    expect(shifting.x).toBe(laneOneX);
   });
 
   it('completes a sideways shift of the configured magnitude when the target space is clear', () => {
+    const laneOneX = computeRoadEdges().footpathPlayerRightX + 45;
     const shifting = freshVehicle({
-      x: 100,
+      x: laneOneX,
       y: 1000,
       speed: 0,
       sidewaysShift: { remainingTriggerDistance: 0, magnitude: 40, side: 1, progress: 0, speed: TRAFFIC_RULES.sidewaysMoveSpeed },
@@ -131,7 +135,7 @@ describe('stepTraffic', () => {
     }
 
     expect(shifting.sidewaysShift).toBeNull();
-    expect(shifting.x).toBeCloseTo(140, 5);
+    expect(shifting.x).toBeCloseTo(laneOneX + 40, 5);
   });
 
   it('cuts a CNG into the nearest clear gap from CNG_CUTIN.offsets, skipping a blocked nearer side', () => {

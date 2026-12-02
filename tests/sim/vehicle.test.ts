@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { stepVehicle, turnFactor } from '../../src/sim/vehicle';
-import { VEHICLES, SIM } from '../../src/sim/config';
+import { VEHICLES, SIM, MOVEMENT } from '../../src/sim/config';
 import type { Input, PlayerVehicleState } from '../../src/sim/types';
 
 const car = VEHICLES.car;
 const dt = SIM.stepSeconds;
 
 function freshState(overrides: Partial<PlayerVehicleState> = {}): PlayerVehicleState {
-  return { x: 0, y: 0, heading: 0, speed: 0, health: car.health, kerbCooldown: 0, fineActive: false, ...overrides };
+  return { x: 0, y: 0, heading: 0, speed: 0, health: car.health, kerbCooldown: 0, fineActive: false, reverseHold: 0, ...overrides };
 }
 
 const noInput: Input = { throttle: 0, brake: 0, steer: 0, horn: false };
@@ -60,5 +60,46 @@ describe('stepVehicle', () => {
 
   it('turnFactor is zero at a standstill', () => {
     expect(turnFactor(0, car.maxSpeed)).toBe(0);
+  });
+
+  it('braking while rolling forward stops at exactly zero and does not reverse on its own', () => {
+    let state = freshState({ speed: 100 });
+    const input: Input = { ...noInput, brake: 1 };
+    for (let i = 0; i < 20; i++) state = stepVehicle(state, input, car, dt);
+    expect(state.speed).toBe(0);
+    expect(state.y).toBeLessThan(0); // it moved forward while slowing
+  });
+
+  it('only reverses after the brake has been held at rest for the hold time', () => {
+    let state = freshState();
+    const input: Input = { ...noInput, brake: 1 };
+    const holdSteps = Math.floor(MOVEMENT.reverseHoldSeconds / dt);
+    for (let i = 0; i < holdSteps - 2; i++) state = stepVehicle(state, input, car, dt);
+    expect(state.speed).toBe(0);
+    for (let i = 0; i < 30; i++) state = stepVehicle(state, input, car, dt);
+    expect(state.speed).toBeLessThan(0);
+  });
+
+  it('releasing the brake before the hold time resets it', () => {
+    let state = freshState();
+    for (let i = 0; i < 10; i++) state = stepVehicle(state, { ...noInput, brake: 1 }, car, dt);
+    state = stepVehicle(state, noInput, car, dt);
+    expect(state.reverseHold).toBe(0);
+  });
+
+  it('coasts to a true standstill when no pedal is held', () => {
+    let state = freshState({ speed: car.maxSpeed });
+    let previous = state.speed;
+    for (let i = 0; i < 600; i++) {
+      state = stepVehicle(state, noInput, car, dt);
+      expect(state.speed).toBeLessThanOrEqual(previous);
+      previous = state.speed;
+    }
+    expect(state.speed).toBe(0);
+  });
+
+  it('snaps tiny leftover speed (positive or negative) to exactly zero', () => {
+    expect(stepVehicle(freshState({ speed: 3 }), noInput, car, dt).speed).toBe(0);
+    expect(stepVehicle(freshState({ speed: -3 }), noInput, car, dt).speed).toBe(0);
   });
 });

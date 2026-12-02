@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../../src/sim/sim';
 import { RUN, SIM, VEHICLES } from '../../src/sim/config';
-import { createDefaultTestMap } from '../../src/sim/map';
+import { createDefaultTestMap, RouteMap } from '../../src/sim/map';
+import { densityRamp } from '../../src/sim/spawner';
 import type { Input } from '../../src/sim/types';
 
 const map = createDefaultTestMap();
@@ -87,7 +88,8 @@ describe('Sim', () => {
     }
 
     const active = sim.state.traffic.filter((v) => v.active);
-    expect(active.length).toBe(map.targetActiveCountAt(sim.state.player.y));
+    const progress = map.totalLength - sim.state.player.y;
+    expect(active.length).toBe(Math.round(map.targetActiveCountAt(sim.state.player.y) * densityRamp(progress)));
   });
 
   it('fails on time, freezes state and stops emitting events once failed', () => {
@@ -124,5 +126,59 @@ describe('Sim', () => {
     }
 
     expect(a.state.score).toBe(b.state.score);
+  });
+
+  it('starts the player inside the road, not on its edge', () => {
+    const sim = new Sim(3, map);
+    expect(sim.state.player.y).toBeLessThan(map.totalLength - VEHICLES.car.length / 2);
+  });
+
+  it('braking from a standstill never rolls the car backwards past the start wall', () => {
+    const sim = new Sim(3, map);
+    const startY = sim.state.player.y;
+    const brake: Input = { throttle: 0, brake: 1, steer: 0, horn: false };
+
+    for (let i = 0; i < 600; i++) sim.step(SIM.stepSeconds, brake);
+
+    expect(sim.state.player.y).toBeLessThanOrEqual(map.totalLength - VEHICLES.car.length / 2 + 1e-6);
+    expect(sim.state.player.y).toBeGreaterThanOrEqual(startY);
+  });
+
+  it('keeps the car at exactly zero speed when no pedals are pressed at rest', () => {
+    const sim = new Sim(3, map);
+    const none: Input = { throttle: 0, brake: 0, steer: 0, horn: false };
+    for (let i = 0; i < 120; i++) sim.step(SIM.stepSeconds, none);
+    expect(sim.state.player.speed).toBe(0);
+  });
+
+  it('freezes the timer while stopped right behind a vehicle in a jam zone', () => {
+    const jamMap = new RouteMap([
+      {
+        id: 'jam',
+        length: 20000,
+        lanes: 3,
+        divider: true,
+        density: 'low',
+        spawn: {},
+        features: [{ type: 'jam', from: 0, to: 20000 }],
+      },
+    ]);
+    const sim = new Sim(1, jamMap);
+    const player = sim.state.player;
+    const blocker = sim.state.traffic[0] as { active: boolean; x: number; y: number; width: number; length: number; speed: number; cruiseSpeed: number; type: string };
+    blocker.active = true;
+    blocker.type = 'parked';
+    blocker.x = player.x;
+    blocker.y = player.y - VEHICLES.car.length / 2 - 36 / 2 - 40;
+    blocker.width = 36;
+    blocker.length = 72;
+    blocker.speed = 0;
+    blocker.cruiseSpeed = 0;
+
+    const none: Input = { throttle: 0, brake: 0, steer: 0, horn: false };
+    for (let i = 0; i < 60; i++) sim.step(SIM.stepSeconds, none);
+
+    expect(sim.state.timerFrozen).toBe(true);
+    expect(sim.state.elapsedSeconds).toBe(0);
   });
 });

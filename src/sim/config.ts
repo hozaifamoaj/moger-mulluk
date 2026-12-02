@@ -76,6 +76,18 @@ export const ROAD = {
   // Prototype straight-road length for greybox rendering; replaced by real
   // route segments (§7.2) in M4.
   length: 20000,
+  // Feedback fix: the player starts this far inside the road's start edge, so
+  // the car isn't half off the road with black void behind it. Also the
+  // distance the road is drawn past each end of the route.
+  startPadding: 200, // px — TODO(tune)
+} as const;
+
+// Feedback fix (movement feel). The spec's §4.3 only defines throttle/brake
+// acceleration; without these the car never came to a true rest.
+export const MOVEMENT = {
+  coastDrag: 140, // px/s² deceleration when neither gas nor brake is held — TODO(tune)
+  restSpeedEpsilon: 6, // px/s: with no gas held, |speed| below this snaps to exactly 0 — TODO(tune)
+  reverseHoldSeconds: 0.4, // brake must be held this long at a standstill before reversing starts (§3.2 "hold when stopped") — TODO(tune)
 } as const;
 
 // §8 Collision and Damage; §8.1 Collision response — kerb and divider contact
@@ -153,8 +165,10 @@ export const TRAFFIC_RULES = {
 // it attempts its single shift — a placeholder for real scripted points.
 // TODO(tune): replaced by per-segment scripted data in M4.
 export const CAR_SIDEWAYS_SHIFT = {
-  minMagnitude: 30, // px
-  maxMagnitude: 60, // px
+  // Feedback fix: spec says 30-60 px, which parks cars on the lane line. One
+  // full lane width lands them in the next lane's centre instead.
+  minMagnitude: 90, // px — deviates from spec §5.2 (30), see docs/progress.md
+  maxMagnitude: 90, // px — deviates from spec §5.2 (60)
   minTriggerDistance: 400, // px travelled before the shift is attempted
   maxTriggerDistance: 2000, // px
 } as const;
@@ -166,11 +180,25 @@ export const SPAWN = {
   aheadOfPlayerDistance: 1600, // px: far edge of the spawn window ahead of the player
   offscreenSpawnDistance: 900, // px: steady-state spawns stay beyond ~896px visible (DISPLAY.height * 0.7), so nothing pops into view
   behindPlayerDespawnDistance: 600, // px: despawn once this far behind the player
+  // Feedback fix: easy start. Nothing is placed closer than this to the
+  // player at the start of a run, and density ramps from `rampStartFraction`
+  // of the segment target up to 100% over `rampDistance` px of route. TODO(tune)
+  startClearDistance: 600, // px
+  rampStartFraction: 0.3,
+  rampDistance: 3000, // px of route progress
+  // Feedback fix: never fill every lane within this y-window around a new
+  // spawn, so a gap to drive through always exists. TODO(tune)
+  passableWindow: 160, // px
 } as const;
 
 // §5.4: junctions and bus stops marked as jam zones cap traffic speed.
 export const JAM = {
   speedCap: 60, // px/s
+  // Feedback fix: while the player is stopped in a jam zone with a vehicle
+  // right ahead, the run timer is frozen (can't be penalised for a jam).
+  freezeTimerWhenBlocked: true,
+  blockedSpeed: 8, // px/s: player counts as stopped below this
+  blockedLookAhead: 90, // px: a vehicle within this gap ahead counts as blocking
 } as const;
 
 // §5.2: buses stop for a rolled duration at each bus-stop zone.
@@ -209,7 +237,7 @@ export const MOTORCYCLE_WRONG_WAY = {
 export const CNG_CUTIN = {
   minTriggerDistance: 400, // px
   maxTriggerDistance: 2000, // px
-  offsets: [-30, 30, -60, 60] as readonly number[], // px, nearest-first
+  offsets: [-90, 90] as readonly number[], // px, nearest-first; one lane width so cut-ins land in a lane centre (spec §5.2 says 30-60)
 } as const;
 
 // §5.2: rickshaws spawn in clusters rather than individually.
@@ -245,6 +273,10 @@ export const VEHICLE_COLLISION = {
   collisionSpeedMultiplier: 0.3, // player keeps 30% of speed on collision/high-speed
   hitVehiclePauseSeconds: 1, // the traffic vehicle that was hit stops for this long
   invulnerabilitySeconds: 1, // player takes no further damage/points during this window
+  // Feedback fix: continuous contact with the same traffic vehicle (stuck
+  // against a bus) is ONE hit. A new hit on that vehicle needs this long
+  // without contact first. TODO(tune)
+  rehitCooldownSeconds: 0.6,
   lowHealthThreshold: 0.5, // below 50% health...
   lowHealthSpeedMultiplier: 0.8, // ...top speed drops by 20%
 } as const;

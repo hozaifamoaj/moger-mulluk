@@ -45,6 +45,10 @@ export interface PlayerVehicleState {
   // the footpath or the wrong side of the divider. Debounced so a `fine`
   // event fires once on entry into the violation, not every step it holds.
   fineActive: boolean;
+  // Seconds the brake has been held while at a standstill. Reverse only
+  // engages once this reaches MOVEMENT.reverseHoldSeconds, so tapping brake
+  // to stop never rolls the car backwards.
+  reverseHold: number;
 }
 
 // CLAUDE.md rule 8: the sim emits events; HUD/audio/scenes react to them and
@@ -145,6 +149,10 @@ export interface TrafficVehicleState {
   lastBusStopY: number | null;
   // §8 near miss: each traffic vehicle can give at most one, ever.
   nearMissGiven: boolean;
+  // Seconds of "recent contact" with the player remaining. Overlap while this
+  // is > 0 is the same hit continuing (no new damage, score or event); it
+  // counts down only while not overlapping.
+  contactTimer: number;
 }
 
 // §6 Pedestrians. Pool-friendly like TrafficVehicleState (rule 10): a fixed
@@ -210,4 +218,7 @@ export interface SimState {
   // §9: 0 until finished (a failed run has no stars, per §9/§16: "failed run,
   // score is not saved"); 1-3 once finished, per SCORING's thresholds.
   stars: 0 | 1 | 2 | 3;
+  // True while the run timer is frozen because the player is stopped behind
+  // a vehicle inside a jam zone (JAM.freezeTimerWhenBlocked).
+  timerFrozen: boolean;
 }

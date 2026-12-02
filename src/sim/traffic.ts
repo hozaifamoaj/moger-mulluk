@@ -1,5 +1,6 @@
 import type { PedestrianState, TrafficVehicleState } from './types';
 import type { RouteMap } from './map';
+import { computeRoadEdges } from './road';
 import type { Rng } from './rng';
 import { SPAWN, TRAFFIC_RULES, JAM, BUS_STOP, RICKSHAW_DRIFT, MOTORCYCLE_WEAVE, CNG_CUTIN, PEDESTRIAN } from './config';
 
@@ -20,6 +21,7 @@ export function createTrafficPool(): TrafficVehicleState[] {
     direction: 1 as const,
     lastBusStopY: null,
     nearMissGiven: false,
+    contactTimer: 0,
   }));
 }
 
@@ -134,7 +136,7 @@ export function stepTraffic(
 
     vehicle.y = newY;
     applyDrift(vehicle, dt);
-    applySidewaysShift(vehicle, traffic, player, dt);
+    applySidewaysShift(vehicle, traffic, player, dt, map);
     maybeTriggerBusStop(vehicle, map, rng);
 
     alreadyMoved.push(vehicle);
@@ -157,6 +159,7 @@ function applySidewaysShift(
   traffic: readonly TrafficVehicleState[],
   player: Obstacle,
   dt: number,
+  map: RouteMap,
 ): void {
   const shift = vehicle.sidewaysShift;
   if (!shift) return;
@@ -167,14 +170,14 @@ function applySidewaysShift(
 
     if (vehicle.type === 'cng') {
       // §5.2: CNG cuts into the nearest clear gap, rather than a pre-rolled one.
-      const gap = pickClearGap(vehicle, CNG_CUTIN.offsets, traffic, player);
+      const gap = pickClearGap(vehicle, CNG_CUTIN.offsets, traffic, player, map);
       if (!gap) {
         vehicle.sidewaysShift = null;
         return;
       }
       shift.side = gap.side;
       shift.magnitude = gap.magnitude;
-    } else if (!clearForShift(vehicle, shift.side, shift.magnitude, traffic, player)) {
+    } else if (!clearForShift(vehicle, shift.side, shift.magnitude, traffic, player, map)) {
       vehicle.sidewaysShift = null; // §5.1 rule 3: skipped, not retried, when blocked
       return;
     }
@@ -195,11 +198,12 @@ function pickClearGap(
   offsets: readonly number[],
   traffic: readonly TrafficVehicleState[],
   player: Obstacle,
+  map: RouteMap,
 ): { side: -1 | 1; magnitude: number } | null {
   for (const offset of offsets) {
     const side: -1 | 1 = offset < 0 ? -1 : 1;
     const magnitude = Math.abs(offset);
-    if (clearForShift(vehicle, side, magnitude, traffic, player)) {
+    if (clearForShift(vehicle, side, magnitude, traffic, player, map)) {
       return { side, magnitude };
     }
   }
@@ -214,8 +218,15 @@ function clearForShift(
   magnitude: number,
   traffic: readonly TrafficVehicleState[],
   player: Obstacle,
+  map: RouteMap,
 ): boolean {
   const targetX = vehicle.x + side * magnitude;
+
+  // Never shift off the player's carriageway (onto the footpath or divider).
+  const edges = computeRoadEdges(map.laneCountAt(vehicle.y));
+  if (targetX - vehicle.width / 2 < edges.footpathPlayerRightX) return false;
+  if (targetX + vehicle.width / 2 > edges.dividerLeftX) return false;
+
   const requiredHalfLength = vehicle.length / 2 + TRAFFIC_RULES.sidewaysClearanceMargin;
   const minY = vehicle.y - requiredHalfLength;
   const maxY = vehicle.y + requiredHalfLength;

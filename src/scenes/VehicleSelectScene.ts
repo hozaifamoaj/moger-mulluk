@@ -79,7 +79,7 @@ export class VehicleSelectScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.add
-      .text(x, top + 180, config.name, { fontSize: '26px', color: '#ffffff', fontFamily: FONT_FAMILY })
+      .text(x, top + 180, t(id === 'car' ? 'vehicleCar' : 'vehicleMotorcycle', language), { fontSize: '26px', color: '#ffffff', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
 
     const stats = [

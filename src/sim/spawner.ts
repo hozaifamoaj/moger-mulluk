@@ -11,6 +11,7 @@ import {
   RICKSHAW_DRIFT,
   MOTORCYCLE_WEAVE,
   MOTORCYCLE_WRONG_WAY,
+  ROAD,
 } from './config';
 import { computeRoadEdges } from './road';
 
@@ -58,6 +59,7 @@ export function placeParkedVehicles(traffic: TrafficVehicleState[], map: RouteMa
     slot.direction = 1;
     slot.lastBusStopY = null;
     slot.nearMissGiven = false;
+    slot.contactTimer = 0;
     index++;
   }
 }
@@ -79,7 +81,16 @@ export function spawnTraffic(traffic: TrafficVehicleState[], rng: Rng, player: P
  * the start of a run.
  */
 export function fillInitialTraffic(traffic: TrafficVehicleState[], rng: Rng, player: PlayerLike, map: RouteMap): void {
-  fillSlots(traffic, rng, player, map, () => player.y - rng.range(0, SPAWN.aheadOfPlayerDistance));
+  fillSlots(traffic, rng, player, map, () => player.y - rng.range(SPAWN.startClearDistance, SPAWN.aheadOfPlayerDistance));
+}
+
+/**
+ * Feedback fix: easy start, then harder. Fraction of the segment's target
+ * traffic count wanted at `progress` px into the route.
+ */
+export function densityRamp(progress: number): number {
+  const t = Math.min(1, Math.max(0, progress / SPAWN.rampDistance));
+  return SPAWN.rampStartFraction + (1 - SPAWN.rampStartFraction) * t;
 }
 
 function fillSlots(
@@ -90,7 +101,7 @@ function fillSlots(
   pickY: () => number,
 ): void {
   const activeCount = traffic.reduce((n, v) => n + (v.active && v.type !== 'parked' ? 1 : 0), 0);
-  let toSpawn = map.targetActiveCountAt(player.y) - activeCount;
+  let toSpawn = Math.round(map.targetActiveCountAt(player.y) * densityRamp(map.totalLength - player.y)) - activeCount;
   if (toSpawn <= 0) return;
 
   const freeSlots = traffic.filter((v) => !v.active);
@@ -135,16 +146,21 @@ function trySpawnGroup(
 
     const config = TRAFFIC[type];
     const edges = computeRoadEdges(map.laneCountAt(y));
-    const minX = edges.footpathPlayerRightX + config.width / 2;
-    const maxX = edges.dividerLeftX - config.width / 2;
-    const baseX = rng.range(minX, maxX);
+    // Feedback fix: spawn in a lane centre, never on a lane line, and always
+    // leave at least one lane open in the window around the new vehicle.
+    const lanes = map.laneCountAt(y);
+    const baseX = edges.footpathPlayerRightX + ROAD.laneWidth * (rng.int(0, lanes - 1) + 0.5);
 
     const positions = Array.from({ length: clusterSize }, (_, i) => ({
       x: baseX,
       y: y + i * (config.length + RICKSHAW_CLUSTER.spacing),
     }));
 
-    const blocked = positions.some((p) => overlapsAny(p.x, p.y, config.width, config.length, traffic, player));
+    const blocked = positions.some(
+      (p) =>
+        overlapsAny(p.x, p.y, config.width, config.length, traffic, player) ||
+        closesAllLanes(p.x, p.y, config.length, traffic, edges.footpathPlayerRightX, lanes),
+    );
     if (blocked) continue;
 
     const wrongWay = type === 'motorcycle' && map.wrongWayZoneAt(y);
@@ -191,6 +207,7 @@ function activateSlot(
   slot.length = config.length;
   slot.stopTimer = 0;
   slot.nearMissGiven = false;
+  slot.contactTimer = 0;
   slot.lastBusStopY = null;
   slot.direction = wrongWay ? -1 : 1;
 
@@ -255,4 +272,28 @@ function overlapsAny(
   }
 
   return false;
+}
+
+function laneOf(x: number, leftX: number, lanes: number): number {
+  return Math.min(lanes - 1, Math.max(0, Math.floor((x - leftX) / ROAD.laneWidth)));
+}
+
+// Feedback fix: true if placing a vehicle at (x, y) would leave every lane
+// occupied somewhere in the SPAWN.passableWindow around it — i.e. a wall the
+// player couldn't drive through.
+function closesAllLanes(
+  x: number,
+  y: number,
+  length: number,
+  traffic: readonly TrafficVehicleState[],
+  leftX: number,
+  lanes: number,
+): boolean {
+  let occupied = 1 << laneOf(x, leftX, lanes);
+  for (const other of traffic) {
+    if (!other.active || other.direction !== 1) continue;
+    if (Math.abs(other.y - y) > SPAWN.passableWindow + length / 2 + other.length / 2) continue;
+    occupied |= 1 << laneOf(other.x, leftX, lanes);
+  }
+  return occupied === (1 << lanes) - 1;
 }
