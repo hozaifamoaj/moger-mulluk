@@ -111,20 +111,30 @@ export function densityRamp(progress: number): number {
  * target. These vehicles follow the same fixed rules as any other traffic and
  * keep their distance from the player's car like any vehicle ahead of them.
  */
-export function spawnTrafficBehind(traffic: TrafficVehicleState[], rng: Rng, player: PlayerLike, map: RouteMap): void {
+export function spawnTrafficBehind(
+  traffic: TrafficVehicleState[],
+  rng: Rng,
+  player: PlayerLike,
+  map: RouteMap,
+  minDistance: number = SPAWN.behindSpawnMinDistance,
+  maxDistance: number = SPAWN.behindSpawnMaxDistance,
+): void {
   const behindCount = traffic.reduce((n, v) => n + (v.active && v.y > player.y && countsTowardDensity(v.type) ? 1 : 0), 0);
   const target = Math.round(
-    map.targetActiveCountAt(player.y) * densityRamp(map.totalLength - player.y) * SPAWN.behindDensityFraction,
+    map.targetActiveCountAt(player.y) *
+      Math.max(SPAWN.behindRampFloor, densityRamp(map.totalLength - player.y)) *
+      SPAWN.behindDensityFraction,
   );
+  // Behind the start line the road simply continues (it is drawn there too), so the
+  // start isn't an empty road once you stop.
   spawnUnits(
     traffic,
     rng,
     player,
     map,
-    () => player.y + rng.range(SPAWN.behindSpawnMinDistance, SPAWN.behindSpawnMaxDistance),
+    () => player.y + rng.range(minDistance, maxDistance),
     target - behindCount,
     null,
-    map.totalLength, // never behind the start of the route
   );
 }
 
@@ -183,7 +193,6 @@ function spawnUnits(
   pickY: () => number,
   count: number,
   forcedType: 'police' | null,
-  maxY: number = Infinity,
 ): void {
   let toSpawn = count;
   if (toSpawn <= 0) return;
@@ -192,7 +201,7 @@ function spawnUnits(
   let slotIndex = 0;
 
   while (toSpawn > 0 && slotIndex < freeSlots.length) {
-    const spawned = trySpawnGroup(freeSlots, slotIndex, traffic, rng, player, map, pickY, forcedType, maxY);
+    const spawned = trySpawnGroup(freeSlots, slotIndex, traffic, rng, player, map, pickY, forcedType);
     if (spawned > 0) {
       slotIndex += spawned;
       toSpawn -= spawned;
@@ -217,11 +226,9 @@ function trySpawnGroup(
   map: RouteMap,
   pickY: () => number,
   forcedType: 'police' | null,
-  maxY: number,
 ): number {
   for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
     const y = pickY();
-    if (y > maxY) continue;
     const type = forcedType ?? pickType(map.spawnTableAt(y), rng);
     if (!type) continue;
 

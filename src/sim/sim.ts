@@ -1,6 +1,6 @@
 import type { Input, PedestrianState, PlayableVehicleId, SimEvent, SimState, TrafficVehicleState } from './types';
 import type { RouteMap } from './map';
-import { HEAT, JAM, ROAD, RUN, TRAFFIC_RULES, VEHICLES } from './config';
+import { HEAT, JAM, ROAD, RUN, SPAWN, TRAFFIC_RULES, VEHICLES } from './config';
 import { stepVehicle, applyHealthPenalty, applyHealthRegen } from './vehicle';
 import {
   resolveRoadContact,
@@ -63,6 +63,14 @@ export class Sim {
       this._rng,
       { x: startX, y: startY, width: this._config.width, length: this._config.length },
       map,
+    );
+    spawnTrafficBehind(
+      this._traffic,
+      this._rng,
+      { x: startX, y: startY, width: this._config.width, length: this._config.length },
+      map,
+      SPAWN.behindStartMinDistance,
+      SPAWN.behindStartMaxDistance,
     );
 
     this._pedestrians = createPedestrianPool();

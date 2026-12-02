@@ -60,7 +60,8 @@ describe('Sim', () => {
 
   it('fills the traffic pool to the target density on construction', () => {
     const sim = new Sim(1, map, 10000);
-    const active = sim.state.traffic.filter((v) => v.active && v.type !== 'police' && v.type !== 'barrier'); // §5.5: heat adds these on top of the density target
+    // Counts the vehicles ahead of the player; the ones behind have their own, separate target.
+    const active = sim.state.traffic.filter((v) => v.active && v.y <= sim.state.player.y && v.type !== 'police' && v.type !== 'barrier' && v.type !== 'parked');
     expect(active.length).toBe(map.targetActiveCountAt(10000));
   });
 
@@ -87,7 +88,7 @@ describe('Sim', () => {
       sim.step(SIM.stepSeconds, input);
     }
 
-    const active = sim.state.traffic.filter((v) => v.active && v.type !== 'police' && v.type !== 'barrier'); // §5.5: heat adds these on top of the density target
+    const active = sim.state.traffic.filter((v) => v.active && v.y <= sim.state.player.y && v.type !== 'police' && v.type !== 'barrier' && v.type !== 'parked');
     const progress = map.totalLength - sim.state.player.y;
     expect(active.length).toBe(Math.round(map.targetActiveCountAt(sim.state.player.y) * densityRamp(progress)));
   });

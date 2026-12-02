@@ -262,15 +262,18 @@ export const SPAWN = {
   // Feedback: the road must have traffic behind you and must stay populated
   // when you stop. Traffic spawns behind (off-screen) and drives past; anything
   // that has gone far ahead or far behind is recycled. TODO(tune)
+  behindStartMinDistance: 250, // px: at the start of a run some traffic is already visible behind you
   behindSpawnMinDistance: 520, // px: behind-spawns stay beyond the ~380px visible behind the player
   behindSpawnMaxDistance: 1100, // px
   behindPlayerDespawnDistance: 1300, // px: despawn once this far behind the player
   aheadDespawnDistance: 2000, // px: recycle vehicles that have driven this far ahead of the player
-  behindDensityFraction: 0.5, // behind-the-player target, as a fraction of the segment's target count
+  behindRampFloor: 0.7, // the easy-start ramp never thins the traffic behind you below this
+  behindStartMaxDistance: 650, // px: behind-you traffic at the start of a run sits close enough to be seen
+  behindDensityFraction: 0.8, // behind-the-player target, as a fraction of the segment's target count
   // Feedback fix: easy start. Nothing is placed closer than this to the
   // player at the start of a run, and density ramps from `rampStartFraction`
   // of the segment target up to 100% over `rampDistance` px of route. TODO(tune)
-  startClearDistance: 600, // px
+  startClearDistance: 400, // px (was 600: too empty ahead when stopped)
   rampStartFraction: 0.3,
   rampDistance: 3000, // px of route progress
   // Feedback fix: never fill every lane within this y-window around a new

@@ -256,21 +256,20 @@ describe('collision tunnelling invariant', () => {
 describe('traffic behind the player and recycling (feedback)', () => {
   const midPlayer = { x: 0, y: map.totalLength / 2, width: VEHICLES.car.width, length: VEHICLES.car.length };
 
-  it('spawns traffic behind the player, off-screen, and never ahead of the route start', () => {
+  it('spawns traffic behind the player, off-screen', () => {
     const pool = createTrafficPool();
     spawnTrafficBehind(pool, new Rng(3), midPlayer, map);
     const behind = pool.filter((v) => v.active && v.y > midPlayer.y);
     expect(behind.length).toBeGreaterThan(0);
     for (const v of behind) {
       expect(v.y - midPlayer.y).toBeGreaterThanOrEqual(SPAWN.behindSpawnMinDistance);
-      expect(v.y).toBeLessThanOrEqual(map.totalLength);
     }
   });
 
-  it('does not spawn behind the player at the very start of the route', () => {
+  it('also fills in behind the player at the start of the route', () => {
     const pool = createTrafficPool();
-    spawnTrafficBehind(pool, new Rng(3), { ...midPlayer, y: map.totalLength - 100 }, map);
-    expect(pool.some((v) => v.active)).toBe(false);
+    spawnTrafficBehind(pool, new Rng(3), { ...midPlayer, y: map.totalLength - 200 }, map, SPAWN.behindStartMinDistance);
+    expect(pool.some((v) => v.active && v.y > map.totalLength - 200)).toBe(true);
   });
 
   it('recycles vehicles that have driven far ahead, but not parked ones', () => {
