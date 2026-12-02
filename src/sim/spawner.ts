@@ -31,6 +31,17 @@ export function despawnBehindPlayer(traffic: TrafficVehicleState[], playerY: num
     if (vehicle.active && vehicle.y - playerY > SPAWN.behindPlayerDespawnDistance) {
       vehicle.active = false;
     }
+    // Vehicles that have driven far ahead are recycled so the pool refills
+    // (otherwise a stopped player sees an empty road). Parked vehicles and
+    // barriers stay where the map put them.
+    else if (
+      vehicle.active &&
+      vehicle.type !== 'parked' &&
+      vehicle.type !== 'barrier' &&
+      playerY - vehicle.y > SPAWN.aheadDespawnDistance
+    ) {
+      vehicle.active = false;
+    }
   }
 }
 
@@ -94,6 +105,29 @@ export function densityRamp(progress: number): number {
   return SPAWN.rampStartFraction + (1 - SPAWN.rampStartFraction) * t;
 }
 
+/**
+ * Feedback fix: traffic behind the player. Tops up the behind-the-player
+ * population (off-screen, so nothing pops in) to a fraction of the segment's
+ * target. These vehicles follow the same fixed rules as any other traffic and
+ * keep their distance from the player's car like any vehicle ahead of them.
+ */
+export function spawnTrafficBehind(traffic: TrafficVehicleState[], rng: Rng, player: PlayerLike, map: RouteMap): void {
+  const behindCount = traffic.reduce((n, v) => n + (v.active && v.y > player.y && countsTowardDensity(v.type) ? 1 : 0), 0);
+  const target = Math.round(
+    map.targetActiveCountAt(player.y) * densityRamp(map.totalLength - player.y) * SPAWN.behindDensityFraction,
+  );
+  spawnUnits(
+    traffic,
+    rng,
+    player,
+    map,
+    () => player.y + rng.range(SPAWN.behindSpawnMinDistance, SPAWN.behindSpawnMaxDistance),
+    target - behindCount,
+    null,
+    map.totalLength, // never behind the start of the route
+  );
+}
+
 function fillSlots(
   traffic: TrafficVehicleState[],
   rng: Rng,
@@ -101,7 +135,11 @@ function fillSlots(
   map: RouteMap,
   pickY: () => number,
 ): void {
-  const activeCount = traffic.reduce((n, v) => n + (v.active && countsTowardDensity(v.type) ? 1 : 0), 0);
+  // Only vehicles ahead of the player count here; the behind-the-player ones have their own target.
+  const activeCount = traffic.reduce(
+    (n, v) => n + (v.active && v.y <= player.y && countsTowardDensity(v.type) ? 1 : 0),
+    0,
+  );
   const toSpawn = Math.round(map.targetActiveCountAt(player.y) * densityRamp(map.totalLength - player.y)) - activeCount;
   spawnUnits(traffic, rng, player, map, pickY, toSpawn, null);
 }
@@ -145,6 +183,7 @@ function spawnUnits(
   pickY: () => number,
   count: number,
   forcedType: 'police' | null,
+  maxY: number = Infinity,
 ): void {
   let toSpawn = count;
   if (toSpawn <= 0) return;
@@ -153,7 +192,7 @@ function spawnUnits(
   let slotIndex = 0;
 
   while (toSpawn > 0 && slotIndex < freeSlots.length) {
-    const spawned = trySpawnGroup(freeSlots, slotIndex, traffic, rng, player, map, pickY, forcedType);
+    const spawned = trySpawnGroup(freeSlots, slotIndex, traffic, rng, player, map, pickY, forcedType, maxY);
     if (spawned > 0) {
       slotIndex += spawned;
       toSpawn -= spawned;
@@ -178,9 +217,11 @@ function trySpawnGroup(
   map: RouteMap,
   pickY: () => number,
   forcedType: 'police' | null,
+  maxY: number,
 ): number {
   for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
     const y = pickY();
+    if (y > maxY) continue;
     const type = forcedType ?? pickType(map.spawnTableAt(y), rng);
     if (!type) continue;
 

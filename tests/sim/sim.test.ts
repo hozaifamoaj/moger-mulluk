@@ -245,3 +245,25 @@ describe('end of the road', () => {
     expect(minY).toBeGreaterThanOrEqual(VEHICLES.car.length / 2 - 1e-6);
   });
 });
+
+describe('a stopped player still sees traffic (feedback)', () => {
+  it('keeps traffic flowing past the player while they sit still', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { RouteMap, validateSegments } = await import('../../src/sim/map');
+    const v = validateSegments(JSON.parse(readFileSync('public/assets/maps/mohakhali-banani.json', 'utf8')));
+    if (!v.valid) throw new Error(v.errors.join('; '));
+    const routeMap = new RouteMap(v.segments);
+    // Start well into the route so there is road behind the player.
+    const sim = new Sim(5, routeMap, routeMap.totalLength / 2);
+    const idle = { throttle: 0, brake: 0, steer: 0, horn: false } as const;
+    let nearbySamples = 0;
+    for (let step = 0; step < 60 * 30; step++) {
+      sim.step(1 / 60, idle);
+      if (step % 60 !== 0 || step < 60 * 10) continue;
+      const { player, traffic } = sim.state;
+      // "Visible" ~ within a screen of the player (behind: ~380px, ahead: ~900px).
+      if (traffic.some((t) => t.active && t.type !== 'parked' && t.y > player.y - 900 && t.y < player.y + 380)) nearbySamples++;
+    }
+    expect(nearbySamples).toBeGreaterThan(15); // of 20 samples
+  }, 60000);
+});

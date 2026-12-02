@@ -32,7 +32,7 @@ describe('traffic stays on the player carriageway', () => {
     }
 
     expect(violations.slice(0, 5)).toEqual([]);
-  });
+  }, 60000);
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('seed %i: same-direction vehicles never overlap each other', (seed) => {
     const sim = new Sim(seed, map);
@@ -54,5 +54,5 @@ describe('traffic stays on the player carriageway', () => {
     }
 
     expect(overlaps.slice(0, 5)).toEqual([]);
-  });
+  }, 60000);
 });

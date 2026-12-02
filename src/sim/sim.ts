@@ -14,7 +14,7 @@ import { createDefaultTestMap } from './map';
 import { createTrafficPool, stepTraffic } from './traffic';
 import { createPedestrianPool, placeWaitingPassengers, spawnPedestrians, stepPedestrians } from './pedestrian';
 import { stepHorn } from './horn';
-import { despawnBehindPlayer, fillInitialTraffic, placeParkedVehicles, spawnPolice, spawnTraffic } from './spawner';
+import { despawnBehindPlayer, fillInitialTraffic, placeParkedVehicles, spawnPolice, spawnTraffic, spawnTrafficBehind } from './spawner';
 import { trySpawnRoadblock } from './roadblock';
 import { createHeatState, heatPenaltyForPeak, stepHeat } from './heat';
 import { checkFail, checkFinish } from './run';
@@ -228,6 +228,7 @@ export class Sim {
       length: this._config.length,
     };
     spawnTraffic(this._traffic, this._rng, spawnPlayer, this._map);
+    spawnTrafficBehind(this._traffic, this._rng, spawnPlayer, this._map);
     // §5.5: police and roadblocks scale with heat; nothing is drawn at heat 0.
     spawnPolice(this._traffic, this._rng, spawnPlayer, this._map, heat.level);
     const roadblockEvents: SimEvent[] = [];

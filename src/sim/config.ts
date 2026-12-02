@@ -256,10 +256,17 @@ export const CAR_SIDEWAYS_SHIFT = {
 // §5.3 Spawning and density. Per-segment spawn tables (§7.3) now drive type
 // mix and target count; this holds only the parts that aren't per-segment.
 export const SPAWN = {
-  poolCapacity: 60, // fixed pool size; must exceed the busiest segment's target plus parked vehicles and cluster overshoot, with margin
+  poolCapacity: 90, // fixed pool size; must exceed the busiest segment's target plus parked vehicles and cluster overshoot, with margin
   aheadOfPlayerDistance: 1600, // px: far edge of the spawn window ahead of the player
   offscreenSpawnDistance: 900, // px: steady-state spawns stay beyond ~896px visible (DISPLAY.height * 0.7), so nothing pops into view
-  behindPlayerDespawnDistance: 600, // px: despawn once this far behind the player
+  // Feedback: the road must have traffic behind you and must stay populated
+  // when you stop. Traffic spawns behind (off-screen) and drives past; anything
+  // that has gone far ahead or far behind is recycled. TODO(tune)
+  behindSpawnMinDistance: 520, // px: behind-spawns stay beyond the ~380px visible behind the player
+  behindSpawnMaxDistance: 1100, // px
+  behindPlayerDespawnDistance: 1300, // px: despawn once this far behind the player
+  aheadDespawnDistance: 2000, // px: recycle vehicles that have driven this far ahead of the player
+  behindDensityFraction: 0.5, // behind-the-player target, as a fraction of the segment's target count
   // Feedback fix: easy start. Nothing is placed closer than this to the
   // player at the start of a run, and density ramps from `rampStartFraction`
   // of the segment target up to 100% over `rampDistance` px of route. TODO(tune)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTrafficPool } from '../../src/sim/traffic';
-import { densityRamp, despawnBehindPlayer, fillInitialTraffic, spawnTraffic } from '../../src/sim/spawner';
+import { densityRamp, despawnBehindPlayer, fillInitialTraffic, spawnTraffic, spawnTrafficBehind } from '../../src/sim/spawner';
 import { Rng } from '../../src/sim/rng';
 import { SPAWN, VEHICLES, MOTORCYCLE_WRONG_WAY } from '../../src/sim/config';
 import { computeRoadEdges } from '../../src/sim/road';
@@ -250,5 +250,37 @@ describe('collision tunnelling invariant', () => {
     const fastestClosing = fastestPlayer + MOTORCYCLE_WRONG_WAY.speed; // head-on wrong-way motorcycle
     const smallestDimension = Math.min(VEHICLES.car.width, VEHICLES.motorcycle.width, 14);
     expect(fastestClosing / 60).toBeLessThan(smallestDimension);
+  });
+});
+
+describe('traffic behind the player and recycling (feedback)', () => {
+  const midPlayer = { x: 0, y: map.totalLength / 2, width: VEHICLES.car.width, length: VEHICLES.car.length };
+
+  it('spawns traffic behind the player, off-screen, and never ahead of the route start', () => {
+    const pool = createTrafficPool();
+    spawnTrafficBehind(pool, new Rng(3), midPlayer, map);
+    const behind = pool.filter((v) => v.active && v.y > midPlayer.y);
+    expect(behind.length).toBeGreaterThan(0);
+    for (const v of behind) {
+      expect(v.y - midPlayer.y).toBeGreaterThanOrEqual(SPAWN.behindSpawnMinDistance);
+      expect(v.y).toBeLessThanOrEqual(map.totalLength);
+    }
+  });
+
+  it('does not spawn behind the player at the very start of the route', () => {
+    const pool = createTrafficPool();
+    spawnTrafficBehind(pool, new Rng(3), { ...midPlayer, y: map.totalLength - 100 }, map);
+    expect(pool.some((v) => v.active)).toBe(false);
+  });
+
+  it('recycles vehicles that have driven far ahead, but not parked ones', () => {
+    const pool = createTrafficPool();
+    const ahead = pool[0];
+    const parked = pool[1];
+    Object.assign(ahead, { active: true, type: 'car', y: midPlayer.y - SPAWN.aheadDespawnDistance - 1 });
+    Object.assign(parked, { active: true, type: 'parked', y: midPlayer.y - SPAWN.aheadDespawnDistance - 1 });
+    despawnBehindPlayer(pool, midPlayer.y);
+    expect(ahead.active).toBe(false);
+    expect(parked.active).toBe(true);
   });
 });

@@ -7,7 +7,8 @@ import { KeyboardInput } from '../ui/KeyboardInput';
 import { TouchInput } from '../ui/TouchInput';
 import { getSettings, type Language } from '../settings';
 import { FONT_FAMILY, t } from '../ui/strings';
-import { AMBIENT_TEXTURE, PEDESTRIAN_TEXTURE, PLAYER_TEXTURE, TRAFFIC_TEXTURE } from '../ui/sprites';
+import { PEDESTRIAN_TEXTURE, PLAYER_TEXTURE, TRAFFIC_TEXTURE } from '../ui/sprites';
+import { roadCurveX, roadHeading } from '../ui/roadCurve';
 import { AudioDirector } from '../ui/audioDirector';
 import { getAllBests } from '../vehicles';
 import { updateSidePanels } from '../ui/sidePanels';
@@ -42,7 +43,6 @@ const COLORS = {
   hornBarReady: 0x66ccff,
   hornBarCharging: 0x555555,
 } as const;
-const BARRIER_STRIPE = 24; // px: length of each hazard stripe along the divider
 const OPPOSITE_SHADE_ALPHA = 0.5;
 const LANE_MARKING = { dash: 40, gap: 40, width: 3 } as const;
 const CAMERA_PLAYER_SCREEN_FRACTION = 0.7; // §build-plan M2: car sits at ~70% of screen height
@@ -55,10 +55,21 @@ const HEALTH_BAR = { x: 12, y: 82, width: 220, height: 24 } as const;
 const HORN_BAR = { x: 250, y: 82, width: 160, height: 24 } as const;
 const HUD_FONT_BOLD = { fontFamily: FONT_FAMILY, fontStyle: 'bold' } as const;
 const LOW_TIME_SECONDS = 30; // timer turns red below this
-// Decorative far-carriageway scenery: faint silhouettes with oncoming headlights
-// behind the barrier. Pure presentation (no collision, not part of the sim), and
-// deliberately not shaped like the vehicles you share the road with.
-const AMBIENT = { count: 10, speedMin: 230, speedMax: 330, spawnAbove: 500, despawnBelow: 300, alpha: 0.8 } as const;
+// Decorative far-carriageway traffic: the same vehicle sprites as the player's
+// side, driving the other way. Pure presentation (no collision, not part of the
+// sim, can't be reached across the barrier). One speed per lane keeps the
+// spacing between them constant.
+const AMBIENT = {
+  perLane: 6,
+  laneSpeeds: [250, 310],
+  types: ['car', 'bus', 'cng', 'car', 'rickshaw', 'car', 'motorcycle'] as const,
+  spacing: 330, // px between oncoming vehicles in one lane
+  despawnBelow: 260,
+  alpha: 0.95,
+} as const;
+const ROAD_CHUNK = 960; // px of route per road Graphics, so far-away stretches can be hidden
+const ROAD_SLICE = 24; // px: each road band is drawn as quads this long, following the curve
+const FINISH_BARRIER = { thickness: 40, stripe: 40, lineHeight: 36 } as const;
 const BLINK_INTERVAL_MS = 100; // §8.1: player sprite blinks while invulnerable
 const HEAT_FLASH_MS = 1000; // §10.1: heat stars flash this long after the level rises
 // §6: overbridge is a cosmetic-only structure (never collidable, §6/§8) drawn
@@ -97,7 +108,8 @@ export class GameScene extends Phaser.Scene {
   private bestText!: Phaser.GameObjects.Text;
   private jamText!: Phaser.GameObjects.Text;
   private bestScore: number | null = null;
-  private ambient: { sprite: Phaser.GameObjects.Sprite; speed: number }[] = [];
+  private ambient: { sprite: Phaser.GameObjects.Sprite; speed: number; lane: number; laneX: number; y: number }[] = [];
+  private roadChunks: { graphics: Phaser.GameObjects.Graphics; topY: number; bottomY: number }[] = [];
   private hornBarFill!: Phaser.GameObjects.Rectangle;
   private debugText!: Phaser.GameObjects.Text;
   private debugVisible = false;
@@ -148,6 +160,7 @@ export class GameScene extends Phaser.Scene {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
     this.touchInput = this.sys.game.device.input.touch || coarse ? new TouchInput(this) : null;
 
+    this.roadChunks = [];
     this.drawRoad();
     this.drawOverbridges();
 
@@ -460,7 +473,7 @@ export class GameScene extends Phaser.Scene {
   private showFloatingText(message: string, color: string): void {
     const { player } = this.sim.state;
     const text = this.add
-      .text(player.x, player.y - this.vehicleConfig.length, message, { fontSize: '18px', color, fontFamily: FONT_FAMILY })
+      .text(this.screenX(player.x, player.y), player.y - this.vehicleConfig.length, message, { fontSize: '18px', color, fontFamily: FONT_FAMILY })
       .setOrigin(0.5)
       .setDepth(900);
 
@@ -475,8 +488,8 @@ export class GameScene extends Phaser.Scene {
 
   private render(): void {
     const { player } = this.sim.state;
-    this.car.setPosition(player.x, player.y);
-    this.car.setRotation(player.heading);
+    this.car.setPosition(this.screenX(player.x, player.y), player.y);
+    this.car.setRotation(player.heading + roadHeading(player.y, this.map.totalLength));
     this.car.setAlpha(this.blinkAlpha());
 
     this.audio.setEngineIntensity(Math.abs(player.speed) / this.vehicleConfig.maxSpeed);
@@ -516,7 +529,8 @@ export class GameScene extends Phaser.Scene {
       sprite.setVisible(vehicle.active);
       if (!vehicle.active) continue;
 
-      sprite.setPosition(vehicle.x, vehicle.y);
+      sprite.setPosition(this.screenX(vehicle.x, vehicle.y), vehicle.y);
+      sprite.setRotation(roadHeading(vehicle.y, this.map.totalLength) + (vehicle.direction === -1 ? Math.PI : 0));
       sprite.setTexture(TRAFFIC_TEXTURE[vehicle.type]);
       // §5.5: roadblock pieces are stretched to each piece's exact size; every other type uses its texture size.
       if (vehicle.type === 'barrier') sprite.setDisplaySize(vehicle.width, vehicle.length);
@@ -546,7 +560,7 @@ export class GameScene extends Phaser.Scene {
       sprite.setVisible(ped.active);
       if (!ped.active) continue;
 
-      sprite.setPosition(ped.x, ped.y);
+      sprite.setPosition(this.screenX(ped.x, ped.y), ped.y);
       if (ped.usesOverbridge) {
         sprite.setTexture(PEDESTRIAN_TEXTURE.overbridge);
         sprite.setDepth(OVERBRIDGE_VISUAL.depth + 1);
@@ -602,86 +616,166 @@ export class GameScene extends Phaser.Scene {
     this.healthLabel.setText(`${t('healthLabel', this.language)} ${Math.round(fraction * 100)}%`);
   }
 
+  // sim x -> screen x: everything is shifted by the road's curve at its own y (see ui/roadCurve.ts).
+  private screenX(x: number, y: number): number {
+    return x + roadCurveX(y, this.map.totalLength);
+  }
+
   // Decorative oncoming traffic on the opposite carriageway (see AMBIENT).
   private createAmbientTraffic(): void {
     this.ambient = [];
-    for (let i = 0; i < AMBIENT.count; i++) {
-      const sprite = this.add
-        .sprite(0, 0, AMBIENT_TEXTURE)
-        .setOrigin(0.5)
-        .setScale(0.8 + (i % 3) * 0.25, 1 + (i % 2) * 0.5)
-        .setAlpha(AMBIENT.alpha);
-      this.ambient.push({ sprite, speed: AMBIENT.speedMin + Math.random() * (AMBIENT.speedMax - AMBIENT.speedMin) });
-      this.placeAmbient(this.ambient[i], true);
-    }
-  }
-
-  private placeAmbient(entry: { sprite: Phaser.GameObjects.Sprite; speed: number }, anywhere: boolean): void {
-    const top = this.sim.state.player.y - DISPLAY.height * CAMERA_PLAYER_SCREEN_FRACTION;
+    const top = this.sim.state.player.y - DISPLAY.height * CAMERA_PLAYER_SCREEN_FRACTION - AMBIENT.spacing;
     const edges = computeRoadEdges(this.map.laneCountAt(this.sim.state.player.y));
-    const lane = Math.floor(Math.random() * ROAD.oppositeLanes);
-    entry.sprite.x = edges.dividerRightX + ROAD.laneWidth * (lane + 0.5);
-    entry.sprite.y = anywhere ? top + Math.random() * DISPLAY.height : top - AMBIENT.spawnAbove * (0.2 + Math.random());
+    for (let lane = 0; lane < ROAD.oppositeLanes; lane++) {
+      for (let k = 0; k < AMBIENT.perLane; k++) {
+        const type = AMBIENT.types[(lane * 3 + k) % AMBIENT.types.length];
+        const sprite = this.add.sprite(0, 0, TRAFFIC_TEXTURE[type]).setOrigin(0.5).setAlpha(AMBIENT.alpha);
+        this.ambient.push({
+          sprite,
+          speed: AMBIENT.laneSpeeds[lane % AMBIENT.laneSpeeds.length],
+          lane,
+          laneX: edges.dividerRightX + ROAD.laneWidth * (lane + 0.5),
+          y: top + k * AMBIENT.spacing + lane * (AMBIENT.spacing / 2) + Math.random() * 40,
+        });
+      }
+    }
   }
 
   private renderAmbient(): void {
     const dt = Math.min(this.game.loop.delta, SIM.maxFrameDeltaMs) / 1000;
     const bottom = this.sim.state.player.y + DISPLAY.height * (1 - CAMERA_PLAYER_SCREEN_FRACTION);
+    const total = this.map.totalLength;
     for (const entry of this.ambient) {
-      entry.sprite.y += entry.speed * dt;
-      // Recycle once well below the screen, back above the top.
-      if (entry.sprite.y > bottom + AMBIENT.despawnBelow) this.placeAmbient(entry, false);
+      entry.y += entry.speed * dt;
+      // Recycle once well below the screen, back above the top, behind the lane's last vehicle.
+      if (entry.y > bottom + AMBIENT.despawnBelow) {
+        const laneTop = Math.min(...this.ambient.filter((other) => other.lane === entry.lane && other !== entry).map((other) => other.y));
+        entry.y = laneTop - AMBIENT.spacing * (0.9 + Math.random() * 0.5);
+      }
+      entry.sprite.setPosition(this.screenX(entry.laneX, entry.y), entry.y);
+      entry.sprite.setRotation(roadHeading(entry.y, total) + Math.PI);
+      entry.sprite.setVisible(entry.y > 0); // nothing carries on past the finish barrier
     }
   }
 
   private applyCamera(): void {
-    this.cameras.main.scrollX = 0;
+    // Follow the road's bend under the player, so the car stays centred while the road swings ahead and behind.
+    this.cameras.main.scrollX = roadCurveX(this.sim.state.player.y, this.map.totalLength);
     this.cameras.main.scrollY = this.sim.state.player.y - DISPLAY.height * CAMERA_PLAYER_SCREEN_FRACTION;
+    this.updateRoadVisibility();
+  }
+
+  // Only the road chunks near the camera are drawn.
+  private updateRoadVisibility(): void {
+    const playerY = this.sim.state.player.y;
+    const reach = DISPLAY.height + ROAD_CHUNK;
+    for (const chunk of this.roadChunks) {
+      chunk.graphics.setVisible(chunk.bottomY < playerY + reach && chunk.topY > playerY - reach);
+    }
+  }
+
+  // A quad between two y values whose left/right edges follow the road's curve.
+  private curvedQuad(graphics: Phaser.GameObjects.Graphics, left: number, right: number, y0: number, y1: number): void {
+    const a = roadCurveX(y0, this.map.totalLength);
+    const b = roadCurveX(y1, this.map.totalLength);
+    graphics.fillPoints(
+      [
+        { x: left + a, y: y0 },
+        { x: right + a, y: y0 },
+        { x: right + b, y: y1 },
+        { x: left + b, y: y1 },
+      ],
+      true,
+    );
+  }
+
+  private chunkGraphics(y: number): Phaser.GameObjects.Graphics {
+    const index = Math.floor(y / ROAD_CHUNK);
+    const bottomY = index * ROAD_CHUNK;
+    let chunk = this.roadChunks.find((c) => c.bottomY === bottomY);
+    if (!chunk) {
+      chunk = { graphics: this.add.graphics(), topY: bottomY + ROAD_CHUNK, bottomY };
+      this.roadChunks.push(chunk);
+    }
+    return chunk.graphics;
   }
 
   // §7.2/§7.3: each segment draws at its own lane width (e.g. the 3-to-2-lane
-  // merge), using RouteMap.segmentRanges rather than the flat ROAD.length
-  // prototype cross-section.
+  // merge), using RouteMap.segmentRanges. The road is drawn in short slices
+  // that follow the curve, and ends at the finish barrier.
   private drawRoad(): void {
-    const graphics = this.add.graphics();
-
     const ranges = this.map.segmentRanges;
+    const endY = -FINISH_BARRIER.thickness; // the barrier's far edge
     for (let index = 0; index < ranges.length; index++) {
       const { segment } = ranges[index];
-      // The road runs a screen-height past both ends of the route so nothing
-      // black ever shows behind the start line or beyond the finish.
+      // The road runs a screen-height behind the start line so nothing black shows behind the car.
       const topY = ranges[index].topY + (index === 0 ? DISPLAY.height : 0);
-      const bottomY = ranges[index].bottomY - (index === ranges.length - 1 ? DISPLAY.height : 0);
+      const bottomY = index === ranges.length - 1 ? endY : ranges[index].bottomY;
       const edges = computeRoadEdges(segment.lanes);
-      const height = topY - bottomY;
 
-      const band = (left: number, right: number, color: number) => {
-        graphics.fillStyle(color, 1);
-        graphics.fillRect(left, bottomY, right - left, height);
-      };
+      let stripe = 0;
+      for (let y1 = topY; y1 > bottomY; y1 -= ROAD_SLICE, stripe++) {
+        const y0 = Math.max(bottomY, y1 - ROAD_SLICE);
+        const graphics = this.chunkGraphics(y0);
+        const quad = (left: number, right: number, color: number, alpha = 1): void => {
+          graphics.fillStyle(color, alpha);
+          this.curvedQuad(graphics, left, right, y0, y1);
+        };
 
-      band(edges.roadLeftX, edges.footpathPlayerRightX, COLORS.footpath);
-      band(edges.footpathPlayerRightX, edges.dividerLeftX, COLORS.carriageway);
-      band(edges.dividerLeftX, edges.dividerRightX, COLORS.divider);
-      band(edges.dividerRightX, edges.footpathOppositeLeftX, COLORS.carriageway);
+        quad(edges.roadLeftX, edges.footpathPlayerRightX, COLORS.footpath);
+        quad(edges.footpathPlayerRightX, edges.dividerLeftX, COLORS.carriageway);
+        // The divider is a solid barrier with hazard stripes along it.
+        quad(edges.dividerLeftX, edges.dividerRightX, stripe % 2 === 0 ? 0x15171a : COLORS.divider);
+        quad(edges.dividerRightX, edges.footpathOppositeLeftX, COLORS.carriageway);
+        // The opposite carriageway is shaded so it reads as "not yours".
+        quad(edges.dividerRightX, edges.footpathOppositeLeftX, 0x000000, OPPOSITE_SHADE_ALPHA);
+        quad(edges.footpathOppositeLeftX, edges.roadRightX, COLORS.footpath);
 
-      // The divider is a solid barrier: hazard stripes along it, and the
-      // opposite carriageway shaded so it reads as "not yours".
-      graphics.fillStyle(0x15171a, 1);
-      for (let y = bottomY; y < topY; y += BARRIER_STRIPE * 2) {
-        graphics.fillRect(edges.dividerLeftX, y, edges.dividerRightX - edges.dividerLeftX, BARRIER_STRIPE);
-      }
-      graphics.fillStyle(0x000000, OPPOSITE_SHADE_ALPHA);
-      graphics.fillRect(edges.dividerRightX, bottomY, edges.footpathOppositeLeftX - edges.dividerRightX, height);
-      band(edges.footpathOppositeLeftX, edges.roadRightX, COLORS.footpath);
-
-      graphics.fillStyle(COLORS.laneMarking, 1);
-      for (let lane = 1; lane < segment.lanes; lane++) {
-        const x = edges.footpathPlayerRightX + ROAD.laneWidth * lane - LANE_MARKING.width / 2;
-        for (let y = bottomY; y < topY; y += LANE_MARKING.dash + LANE_MARKING.gap) {
-          graphics.fillRect(x, y, LANE_MARKING.width, LANE_MARKING.dash);
+        // Lane dashes: every other pair of slices.
+        if (stripe % 3 === 0) {
+          for (let lane = 1; lane < segment.lanes; lane++) {
+            const x = edges.footpathPlayerRightX + ROAD.laneWidth * lane - LANE_MARKING.width / 2;
+            quad(x, x + LANE_MARKING.width, COLORS.laneMarking);
+          }
         }
       }
+    }
+    this.drawFinish();
+  }
+
+  // The end of the road: a chequered finish line and a red-and-white barrier
+  // across the whole width, so the route has a clear, solid end.
+  private drawFinish(): void {
+    const edges = computeRoadEdges(this.map.laneCountAt(0));
+    const graphics = this.chunkGraphics(0);
+    const width = edges.roadRightX - edges.roadLeftX;
+
+    const lineBottom = RUN.finish.length; // finish line sits where the finish zone begins
+    const cells = Math.round(width / (FINISH_BARRIER.lineHeight / 2));
+    const cell = width / cells;
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < cells; col++) {
+        graphics.fillStyle((row + col) % 2 === 0 ? 0xffffff : 0x111111, 1);
+        this.curvedQuad(
+          graphics,
+          edges.roadLeftX + col * cell,
+          edges.roadLeftX + (col + 1) * cell,
+          lineBottom - (row + 1) * (FINISH_BARRIER.lineHeight / 2),
+          lineBottom - row * (FINISH_BARRIER.lineHeight / 2),
+        );
+      }
+    }
+
+    const blocks = Math.ceil(width / FINISH_BARRIER.stripe);
+    for (let i = 0; i < blocks; i++) {
+      graphics.fillStyle(i % 2 === 0 ? 0xd9362b : 0xf2f2f2, 1);
+      this.curvedQuad(
+        graphics,
+        edges.roadLeftX + i * FINISH_BARRIER.stripe,
+        Math.min(edges.roadRightX, edges.roadLeftX + (i + 1) * FINISH_BARRIER.stripe),
+        -FINISH_BARRIER.thickness,
+        0,
+      );
     }
   }
 
@@ -696,11 +790,12 @@ export class GameScene extends Phaser.Scene {
 
       const edges = computeRoadEdges(this.map.laneCountAt(crossing.y));
       graphics.fillStyle(COLORS.overbridgeBand, OVERBRIDGE_VISUAL.alpha);
-      graphics.fillRect(
+      this.curvedQuad(
+        graphics,
         edges.roadLeftX,
+        edges.roadRightX,
         crossing.y - OVERBRIDGE_VISUAL.thickness / 2,
-        edges.roadRightX - edges.roadLeftX,
-        OVERBRIDGE_VISUAL.thickness,
+        crossing.y + OVERBRIDGE_VISUAL.thickness / 2,
       );
     }
   }

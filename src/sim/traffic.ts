@@ -153,9 +153,20 @@ export function stepTraffic(
     applyDrift(vehicle, dt, traffic, player, map);
     applySidewaysShift(vehicle, traffic, player, dt, map);
     maybeTriggerBusStop(vehicle, map, rng);
+    keepOnCarriageway(vehicle, map);
 
     alreadyMoved.push(vehicle);
   }
+}
+
+// A sideways shift that began in a wider segment can finish after the road has
+// narrowed (the 3-to-2-lane merge); never let it end on the divider or footpath.
+function keepOnCarriageway(vehicle: TrafficVehicleState, map: RouteMap): void {
+  const edges = computeRoadEdges(map.laneCountAt(vehicle.y));
+  const minX = edges.footpathPlayerRightX + vehicle.width / 2;
+  const maxX = edges.dividerLeftX - vehicle.width / 2;
+  if (vehicle.x < minX) vehicle.x = minX;
+  else if (vehicle.x > maxX) vehicle.x = maxX;
 }
 
 /**
