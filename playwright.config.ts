@@ -5,7 +5,8 @@ import { defineConfig, devices } from '@playwright/test';
 // `npm run check` since they need a browser binary and a live dev server.
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: true,
+  fullyParallel: false,
+  workers: 1, // parallel headless pages throttle each other's frame loop and time out
   retries: process.env.CI ? 2 : 0,
   reporter: 'list',
   use: {
