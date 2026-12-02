@@ -6,20 +6,27 @@ import { getSettings, type Language } from '../settings';
 import { FONT_FAMILY, t, type StringKey } from '../ui/strings';
 import { PLAYER_TEXTURE } from '../ui/sprites';
 
-const VEHICLE_IDS: PlayableVehicleId[] = ['car', 'motorcycle'];
+const VEHICLE_IDS: PlayableVehicleId[] = ['car', 'motorcycle', 'cng', 'rickshaw', 'bus'];
 
 const VEHICLE_NAME_KEY: Record<PlayableVehicleId, StringKey> = {
   car: 'vehicleCar',
   motorcycle: 'vehicleMotorcycle',
+  cng: 'vehicleCng',
+  rickshaw: 'vehicleRickshaw',
+  bus: 'vehicleBus',
 };
 
+// Two cards per row; a lone last card is centred.
 const CARD = {
-  width: 300,
-  height: 440,
-  gap: 40,
-  top: 240,
-  previewScale: 2.6, // preview only; real in-run sizes come from VEHICLES directly (rule 13)
-  maxPreviewHeight: 170, // caps longer vehicles' preview so it can't overlap the name label below it
+  width: 320,
+  height: 340,
+  gapX: 20,
+  gapY: 14,
+  top: 150,
+  columns: 2,
+  maxPreviewHeight: 110, // caps longer vehicles' preview so it can't overlap the name label below it
+  maxPreviewWidth: 100,
+  maxPreviewScale: 2.4, // preview only; real in-run sizes come from VEHICLES directly (rule 13)
 } as const;
 
 const SELECTED_STROKE = 0xffee66;
@@ -46,23 +53,25 @@ export class VehicleSelectScene extends Phaser.Scene {
 
     this.add.rectangle(0, 0, DISPLAY.width, DISPLAY.height, 0x111317, 1).setOrigin(0, 0);
     this.add
-      .text(centerX, 120, t('vehicleSelectTitle', language), {
+      .text(centerX, 80, t('vehicleSelectTitle', language), {
         fontSize: '36px',
         color: '#ffffff',
         fontFamily: FONT_FAMILY,
       })
       .setOrigin(0.5);
 
-    const totalWidth = VEHICLE_IDS.length * CARD.width + (VEHICLE_IDS.length - 1) * CARD.gap;
-    let x = centerX - totalWidth / 2 + CARD.width / 2;
-
-    for (const id of VEHICLE_IDS) {
-      this.drawCard(id, x, language, this.unlockedIds.includes(id));
-      x += CARD.width + CARD.gap;
-    }
+    VEHICLE_IDS.forEach((id, index) => {
+      const column = index % CARD.columns;
+      const row = Math.floor(index / CARD.columns);
+      const isLoneLast = index === VEHICLE_IDS.length - 1 && column === 0;
+      const x = isLoneLast
+        ? centerX
+        : centerX + (column === 0 ? -1 : 1) * (CARD.width / 2 + CARD.gapX / 2);
+      this.drawCard(id, x, CARD.top + row * (CARD.height + CARD.gapY), language, this.unlockedIds.includes(id));
+    });
 
     const back = this.add
-      .text(centerX, DISPLAY.height - 60, t('back', language), {
+      .text(centerX, DISPLAY.height - 40, t('back', language), {
         fontSize: '22px',
         color: '#ffffff',
         backgroundColor: '#444444',
@@ -77,6 +86,10 @@ export class VehicleSelectScene extends Phaser.Scene {
     keyboard?.addKey('LEFT').on('down', () => this.moveSelection(-1));
     keyboard?.addKey('A').on('down', () => this.moveSelection(-1));
     keyboard?.addKey('RIGHT').on('down', () => this.moveSelection(1));
+    keyboard?.addKey('UP').on('down', () => this.moveSelection(-CARD.columns));
+    keyboard?.addKey('W').on('down', () => this.moveSelection(-CARD.columns));
+    keyboard?.addKey('DOWN').on('down', () => this.moveSelection(CARD.columns));
+    keyboard?.addKey('S').on('down', () => this.moveSelection(CARD.columns));
     keyboard?.addKey('D').on('down', () => this.moveSelection(1));
     keyboard?.addKey('ENTER').on('down', () => this.startSelected());
     keyboard?.addKey('ESC').on('down', () => this.scene.start('Menu'));
@@ -85,7 +98,8 @@ export class VehicleSelectScene extends Phaser.Scene {
   }
 
   private moveSelection(delta: number): void {
-    this.selectedIndex = (this.selectedIndex + delta + VEHICLE_IDS.length) % VEHICLE_IDS.length;
+    const next = this.selectedIndex + delta;
+    this.selectedIndex = Math.min(VEHICLE_IDS.length - 1, Math.max(0, next));
     this.refreshSelection();
   }
 
@@ -102,9 +116,8 @@ export class VehicleSelectScene extends Phaser.Scene {
     if (this.unlockedIds.includes(id)) this.scene.start('Game', { vehicleId: id });
   }
 
-  private drawCard(id: PlayableVehicleId, x: number, language: Language, unlocked: boolean): void {
+  private drawCard(id: PlayableVehicleId, x: number, top: number, language: Language, unlocked: boolean): void {
     const config = VEHICLES[id];
-    const top = CARD.top;
     const best = getAllBests()[id];
 
     const frame = this.add
@@ -113,14 +126,14 @@ export class VehicleSelectScene extends Phaser.Scene {
     this.cardFrames.push(frame);
 
     // The actual in-game sprite, not a placeholder box.
-    const scale = Math.min(CARD.previewScale, CARD.maxPreviewHeight / config.length);
+    const scale = Math.min(CARD.maxPreviewScale, CARD.maxPreviewHeight / config.length, CARD.maxPreviewWidth / config.width);
     this.add
-      .image(x, top + 100, PLAYER_TEXTURE[id])
+      .image(x, top + 72, PLAYER_TEXTURE[id])
       .setScale(scale)
       .setAlpha(unlocked ? 1 : 0.3);
 
     this.add
-      .text(x, top + 200, t(VEHICLE_NAME_KEY[id], language), { fontSize: '26px', color: '#ffffff', fontFamily: FONT_FAMILY })
+      .text(x, top + 150, t(VEHICLE_NAME_KEY[id], language), { fontSize: '24px', color: '#ffffff', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
 
     const stats = [
@@ -131,22 +144,22 @@ export class VehicleSelectScene extends Phaser.Scene {
       `${t('bestLabel', language)}: ${best ? Math.round(best.score) : '—'}`,
     ];
     this.add
-      .text(x, top + 240, stats.join('\n'), {
-        fontSize: '17px',
+      .text(x, top + 178, stats.join('\n'), {
+        fontSize: '16px',
         color: '#cccccc',
         align: 'center',
-        lineSpacing: 6,
+        lineSpacing: 4,
         fontFamily: FONT_FAMILY,
       })
       .setOrigin(0.5, 0);
 
     if (unlocked) {
       const button = this.add
-        .text(x, top + CARD.height - 40, t('play', language), {
+        .text(x, top + CARD.height - 30, t('play', language), {
           fontSize: '22px',
           color: '#ffffff',
           backgroundColor: '#2a7a4f',
-          padding: { x: 20, y: 8 },
+          padding: { x: 20, y: 6 },
           fontFamily: FONT_FAMILY,
         })
         .setOrigin(0.5)
@@ -155,7 +168,7 @@ export class VehicleSelectScene extends Phaser.Scene {
       button.on('pointerup', () => this.scene.start('Game', { vehicleId: id }));
     } else {
       this.add
-        .text(x, top + CARD.height - 40, `${t('locked', language)}: ${UNLOCKS[id]} ${t('starsNeeded', language)}`, {
+        .text(x, top + CARD.height - 30, `${t('locked', language)}: ${UNLOCKS[id]} ${t('starsNeeded', language)}`, {
           fontSize: '16px',
           color: '#999999',
           align: 'center',

@@ -28,7 +28,7 @@ export interface VehicleConfig {
 }
 
 // §4.1 Playable vehicles.
-export type PlayableVehicleId = 'car' | 'motorcycle';
+export type PlayableVehicleId = 'car' | 'motorcycle' | 'cng' | 'rickshaw' | 'bus';
 
 // Kinematic + damage state for the player's vehicle.
 export interface PlayerVehicleState {
@@ -221,4 +221,6 @@ export interface SimState {
   // True while the run timer is frozen because the player is stopped behind
   // a vehicle inside a jam zone (JAM.freezeTimerWhenBlocked).
   timerFrozen: boolean;
+  // Seconds since the player last lost health; drives health regeneration.
+  secondsSinceDamage: number;
 }

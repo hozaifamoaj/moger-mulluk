@@ -52,6 +52,57 @@ export const VEHICLES = {
     health: 40,
     footpathAllowed: true, // §3.4: the motorcycle may ride onto the footpath
   },
+  // Dhaka-themed playable vehicles (feedback). The spec lists CNG/bus as
+  // "Later" (§2) and gives no stats, so everything below is TODO(tune). Sizes
+  // match the same vehicles' traffic versions in TRAFFIC.
+  cng: {
+    id: 'cng',
+    name: 'CNG',
+    maxSpeed: 330, // px/s — TODO(tune)
+    reverseMax: 132, // px/s — 40% of maxSpeed
+    acceleration: 240, // px/s² — TODO(tune)
+    braking: 480, // px/s² — TODO(tune)
+    steerRate: 170, // deg/s — TODO(tune)
+    width: 32, // px
+    length: 56, // px
+    health: 70, // TODO(tune)
+    footpathAllowed: false,
+  },
+  rickshaw: {
+    id: 'rickshaw',
+    name: 'Rickshaw',
+    maxSpeed: 240, // px/s — TODO(tune)
+    reverseMax: 96, // px/s — 40% of maxSpeed
+    acceleration: 130, // px/s² — TODO(tune)
+    braking: 360, // px/s² — TODO(tune)
+    steerRate: 190, // deg/s — TODO(tune)
+    width: 28, // px
+    length: 50, // px
+    health: 50, // TODO(tune)
+    footpathAllowed: false,
+  },
+  bus: {
+    id: 'bus',
+    name: 'Bus',
+    maxSpeed: 300, // px/s — TODO(tune)
+    reverseMax: 120, // px/s — 40% of maxSpeed
+    acceleration: 140, // px/s² — TODO(tune)
+    braking: 380, // px/s² — TODO(tune)
+    steerRate: 90, // deg/s — TODO(tune)
+    width: 60, // px
+    length: 150, // px
+    health: 160, // TODO(tune)
+    footpathAllowed: false,
+  },
+} as const;
+
+// Feedback: playing a long stretch without losing health slowly repairs the
+// vehicle, up to its starting health. Only while actually driving, so idling
+// (e.g. in a jam) can't be farmed. TODO(tune): not in the spec.
+export const HEALTH_REGEN = {
+  crashFreeSeconds: 12, // no health lost for this long before repair starts
+  fractionPerSecond: 0.015, // of the vehicle's max health, per second
+  minSpeed: 40, // px/s: must be moving at least this fast
 } as const;
 
 // §9 Unlocks: total stars (across all vehicles, best result only) required
@@ -60,6 +111,12 @@ export const VEHICLES = {
 export const UNLOCKS = {
   car: 0,
   motorcycle: 0,
+  // Feedback: the Dhaka vehicles are selectable from the start rather than
+  // star-gated (spec §2 calls them "Later" and defines no unlock cost).
+  // TODO(tune): raise these if they should be earned.
+  cng: 0,
+  rickshaw: 0,
+  bus: 0,
 } as const;
 
 // §4.3 Movement: steering weakens as speed rises. The spec describes this

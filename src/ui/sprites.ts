@@ -16,6 +16,9 @@ import type { PlayableVehicleId, TrafficVehicleType } from '../sim/types';
 export const PLAYER_TEXTURE: Record<PlayableVehicleId, string> = {
   car: 'sprite-player-car',
   motorcycle: 'sprite-player-motorcycle',
+  cng: 'sprite-player-cng',
+  rickshaw: 'sprite-player-rickshaw',
+  bus: 'sprite-player-bus',
 };
 
 export const TRAFFIC_TEXTURE: Record<TrafficVehicleType, string> = {
@@ -98,9 +101,9 @@ function drawMotorcycle(g: Phaser.GameObjects.Graphics, key: string, w: number, 
   g.generateTexture(key, w, l);
 }
 
-function drawBus(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number): void {
+function drawBus(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number, body = 0xffaa33): void {
   g.clear();
-  g.fillStyle(0xffaa33, 1);
+  g.fillStyle(body, 1);
   g.fillRoundedRect(0, 0, w, l, Math.min(w, l) * 0.12);
   g.fillStyle(0xcc3333, 1); // painted stripe, common on Dhaka buses
   g.fillRect(0, l * 0.44, w, l * 0.07);
@@ -117,21 +120,21 @@ function drawBus(g: Phaser.GameObjects.Graphics, key: string, w: number, l: numb
   g.generateTexture(key, w, l);
 }
 
-function drawRickshaw(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number): void {
+function drawRickshaw(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number, canopy = 0x33cc88): void {
   g.clear();
   g.fillStyle(0x111111, 1); // wheels peeking from under the canopy
   g.fillCircle(w * 0.08, l * 0.62, w * 0.14);
   g.fillCircle(w * 0.92, l * 0.62, w * 0.14);
-  g.fillStyle(0x33cc88, 1); // painted canopy over the passenger seat (rear)
+  g.fillStyle(canopy, 1); // painted canopy over the passenger seat (rear)
   g.fillEllipse(w / 2, l * 0.62, w * 0.98, l * 0.58);
   g.fillStyle(0x225533, 1); // driver's seat/frame (front)
   g.fillRoundedRect(w * 0.3, l * 0.04, w * 0.4, l * 0.3, 3);
   g.generateTexture(key, w, l);
 }
 
-function drawCng(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number): void {
+function drawCng(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number, body = 0x1f9e52): void {
   g.clear();
-  g.fillStyle(0x1f9e52, 1); // green three-wheeler body
+  g.fillStyle(body, 1); // three-wheeler body
   g.fillRoundedRect(w * 0.04, l * 0.16, w * 0.92, l * 0.8, Math.min(w, l) * 0.12);
   g.fillTriangle(w * 0.18, l * 0.16, w * 0.82, l * 0.16, w * 0.5, 0); // tapered nose
   g.fillStyle(0x111111, 1); // black roof patch
@@ -166,6 +169,10 @@ export function buildSprites(scene: Phaser.Scene): void {
   drawCar(g, TRAFFIC_TEXTURE.parked, TRAFFIC.parked.width, TRAFFIC.parked.length, PARKED_PALETTE, false);
   drawMotorcycle(g, TRAFFIC_TEXTURE.motorcycle, TRAFFIC.motorcycle.width, TRAFFIC.motorcycle.length, TRAFFIC_MOTO_PALETTE);
   drawBus(g, TRAFFIC_TEXTURE.bus, TRAFFIC.bus.width, TRAFFIC.bus.length);
+  // Player versions of the Dhaka vehicles use distinct colours so they never blend into traffic.
+  drawCng(g, PLAYER_TEXTURE.cng, VEHICLES.cng.width, VEHICLES.cng.length, 0xffd43b);
+  drawRickshaw(g, PLAYER_TEXTURE.rickshaw, VEHICLES.rickshaw.width, VEHICLES.rickshaw.length, 0xff6fa5);
+  drawBus(g, PLAYER_TEXTURE.bus, VEHICLES.bus.width, VEHICLES.bus.length, 0x4dabf7);
   drawRickshaw(g, TRAFFIC_TEXTURE.rickshaw, TRAFFIC.rickshaw.width, TRAFFIC.rickshaw.length);
   drawCng(g, TRAFFIC_TEXTURE.cng, TRAFFIC.cng.width, TRAFFIC.cng.length);
 

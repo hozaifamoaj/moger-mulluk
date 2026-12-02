@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { stepVehicle, turnFactor } from '../../src/sim/vehicle';
-import { VEHICLES, SIM, MOVEMENT } from '../../src/sim/config';
+import { applyHealthRegen, stepVehicle, turnFactor } from '../../src/sim/vehicle';
+import { VEHICLES, SIM, MOVEMENT, HEALTH_REGEN } from '../../src/sim/config';
 import type { Input, PlayerVehicleState } from '../../src/sim/types';
 
 const car = VEHICLES.car;
@@ -101,5 +101,37 @@ describe('stepVehicle', () => {
   it('snaps tiny leftover speed (positive or negative) to exactly zero', () => {
     expect(stepVehicle(freshState({ speed: 3 }), noInput, car, dt).speed).toBe(0);
     expect(stepVehicle(freshState({ speed: -3 }), noInput, car, dt).speed).toBe(0);
+  });
+});
+
+describe('applyHealthRegen', () => {
+  const max = 100;
+  const moving = 200;
+
+  it('does nothing before the crash-free period has passed', () => {
+    const result = applyHealthRegen(50, max, 1, moving, false, dt);
+    expect(result.health).toBe(50);
+    expect(result.secondsSinceDamage).toBeCloseTo(1 + dt, 10);
+  });
+
+  it('repairs health after the crash-free period, while moving', () => {
+    const result = applyHealthRegen(50, max, HEALTH_REGEN.crashFreeSeconds, moving, false, dt);
+    expect(result.health).toBeGreaterThan(50);
+  });
+
+  it('never exceeds max health', () => {
+    expect(applyHealthRegen(99.999, max, 999, moving, false, 1).health).toBe(max);
+  });
+
+  it('does not repair while stopped, so idling cannot be farmed', () => {
+    expect(applyHealthRegen(50, max, 999, 0, false, dt).health).toBe(50);
+  });
+
+  it('resets the counter whenever damage is taken', () => {
+    expect(applyHealthRegen(50, max, 999, moving, true, dt)).toEqual({ health: 50, secondsSinceDamage: 0 });
+  });
+
+  it('never revives a wrecked vehicle', () => {
+    expect(applyHealthRegen(0, max, 999, moving, false, dt).health).toBe(0);
   });
 });

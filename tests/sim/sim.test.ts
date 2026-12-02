@@ -182,3 +182,37 @@ describe('Sim', () => {
     expect(sim.state.elapsedSeconds).toBe(0);
   });
 });
+
+describe('every playable vehicle', () => {
+  const ids = Object.keys(VEHICLES) as (keyof typeof VEHICLES)[];
+
+  it.each(ids)('%s fits inside a lane and has sane stats', (id) => {
+    const v = VEHICLES[id];
+    expect(v.width).toBeLessThan(90); // ROAD.laneWidth
+    expect(v.maxSpeed).toBeGreaterThan(0);
+    expect(v.reverseMax).toBeLessThan(v.maxSpeed);
+    expect(v.health).toBeGreaterThan(0);
+  });
+
+  it.each(ids)('%s can drive a few seconds without crashing the sim', (id) => {
+    const sim = new Sim(11, map, undefined, id);
+    const gas: Input = { throttle: 1, brake: 0, steer: 0, horn: false };
+    for (let i = 0; i < 300; i++) sim.step(SIM.stepSeconds, gas);
+    expect(sim.state.player.y).toBeLessThan(map.totalLength - 200);
+  });
+
+  it('repairs a damaged car after a long crash-free stretch', () => {
+    const emptyMap = new RouteMap([
+      { id: 'open', length: 20000, lanes: 3, divider: true, density: 'low', spawn: {}, features: [] },
+    ]);
+    const sim = new Sim(5, emptyMap, undefined, 'car');
+    // Damage the car by driving into the kerb once, then drive straight and clear.
+    const damaged = { ...sim.state.player, health: 50 };
+    (sim as unknown as { _state: { player: typeof damaged } })._state.player = damaged;
+
+    const gas: Input = { throttle: 1, brake: 0, steer: 0, horn: false };
+    for (let i = 0; i < 60 * 25; i++) sim.step(SIM.stepSeconds, gas);
+
+    expect(sim.state.player.health).toBeGreaterThan(50);
+  });
+});

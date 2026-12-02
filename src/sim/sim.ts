@@ -1,7 +1,7 @@
 import type { Input, PedestrianState, PlayableVehicleId, SimEvent, SimState, TrafficVehicleState } from './types';
 import type { RouteMap } from './map';
 import { JAM, ROAD, TRAFFIC_RULES, VEHICLES } from './config';
-import { stepVehicle, applyHealthPenalty } from './vehicle';
+import { stepVehicle, applyHealthPenalty, applyHealthRegen } from './vehicle';
 import {
   resolveRoadContact,
   resolveVehicleCollisions,
@@ -92,6 +92,7 @@ export class Sim {
       failReason: null,
       stars: 0,
       timerFrozen: false,
+      secondsSinceDamage: 0,
     };
   }
 
@@ -168,7 +169,18 @@ export class Sim {
     );
 
     const { fineActive, events: fineEvents } = detectFine(playerAfterCollision, this._config, this._map);
-    const playerAfterFine = { ...playerAfterCollision, fineActive };
+    const playerBeforeRegen = { ...playerAfterCollision, fineActive };
+
+    // Feedback: a long crash-free stretch slowly repairs the vehicle.
+    const regen = applyHealthRegen(
+      playerBeforeRegen.health,
+      this._config.health,
+      this._state.secondsSinceDamage,
+      playerBeforeRegen.speed,
+      playerBeforeRegen.health < this._state.player.health,
+      dt,
+    );
+    const playerAfterFine = { ...playerBeforeRegen, health: regen.health };
 
     const { events: pedestrianHitEvents } = detectPedestrianHit(playerAfterFine, this._pedestrians, this._config);
 
@@ -218,6 +230,7 @@ export class Sim {
       failReason,
       stars,
       timerFrozen,
+      secondsSinceDamage: regen.secondsSinceDamage,
     };
 
     return [

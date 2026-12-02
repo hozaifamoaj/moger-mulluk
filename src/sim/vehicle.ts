@@ -1,5 +1,5 @@
 import type { Input, PlayerVehicleState, VehicleConfig } from './types';
-import { MOVEMENT, STEERING, VEHICLE_COLLISION } from './config';
+import { HEALTH_REGEN, MOVEMENT, STEERING, VEHICLE_COLLISION } from './config';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -83,4 +83,31 @@ export function stepVehicle(
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * Feedback: health slowly regenerates after HEALTH_REGEN.crashFreeSeconds
+ * without taking damage, while moving, up to `maxHealth`. Returns the new
+ * health and the updated seconds-since-damage counter.
+ */
+export function applyHealthRegen(
+  health: number,
+  maxHealth: number,
+  secondsSinceDamage: number,
+  speed: number,
+  tookDamage: boolean,
+  dt: number,
+): { health: number; secondsSinceDamage: number } {
+  if (tookDamage) return { health, secondsSinceDamage: 0 };
+
+  const seconds = secondsSinceDamage + dt;
+  if (health <= 0 || health >= maxHealth) return { health, secondsSinceDamage: seconds };
+  if (seconds < HEALTH_REGEN.crashFreeSeconds || Math.abs(speed) < HEALTH_REGEN.minSpeed) {
+    return { health, secondsSinceDamage: seconds };
+  }
+
+  return {
+    health: Math.min(maxHealth, health + maxHealth * HEALTH_REGEN.fractionPerSecond * dt),
+    secondsSinceDamage: seconds,
+  };
 }

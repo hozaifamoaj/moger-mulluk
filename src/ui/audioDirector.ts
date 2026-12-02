@@ -139,7 +139,14 @@ export class AudioDirector {
   }
 
   playHorn(vehicleId: PlayableVehicleId): void {
-    const freqs = vehicleId === 'motorcycle' ? [950, 1250] : [480, 620];
+    const HORN_FREQS: Record<PlayableVehicleId, number[]> = {
+      car: [480, 620],
+      motorcycle: [950, 1250],
+      cng: [700, 880],
+      rickshaw: [1500, 1900],
+      bus: [220, 290],
+    };
+    const freqs = HORN_FREQS[vehicleId];
     this.playTone(freqs, 0.22, 'square', 0.13, 2400);
   }
 

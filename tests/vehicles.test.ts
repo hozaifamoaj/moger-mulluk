@@ -42,7 +42,7 @@ describe('vehicles', () => {
   });
 
   it('totalStars sums the best stars across vehicles, defaulting missing entries to 0', () => {
-    const bests: Partial<Record<'car' | 'motorcycle', BestResult>> = {
+    const bests: Partial<Record<'car' | 'motorcycle' | 'cng' | 'rickshaw' | 'bus', BestResult>> = {
       car: { score: 1000, stars: 2 },
     };
     expect(totalStars(bests)).toBe(2);
@@ -54,7 +54,7 @@ describe('vehicles', () => {
   });
 
   it('computeUnlockedIds returns every vehicle whose threshold is met', () => {
-    expect(computeUnlockedIds(0)).toEqual(expect.arrayContaining(['car', 'motorcycle']));
+    expect(computeUnlockedIds(0)).toEqual(expect.arrayContaining(['car', 'motorcycle', 'cng', 'rickshaw', 'bus']));
   });
 
   describe('getUnlockedIds / persistUnlocks', () => {

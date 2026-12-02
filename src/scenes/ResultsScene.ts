@@ -25,6 +25,8 @@ export interface ResultsData {
   vehicleId: PlayableVehicleId;
 }
 
+const LEADERBOARD_VEHICLES: readonly PlayableVehicleId[] = ['car', 'motorcycle'];
+
 const FAIL_REASON_LABEL: Record<FailReason, StringKey> = {
   time: 'failTime',
   wrecked: 'failWrecked',
@@ -121,7 +123,9 @@ export class ResultsScene extends Phaser.Scene {
       .text(centerX, 540, '', { fontSize: '18px', color: '#ffee66', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
 
-    if (data.outcome === 'win') void this.submitOnline(data, language);
+    // The leaderboard database only accepts the two original vehicles; the
+    // Dhaka vehicles keep a local best score only.
+    if (data.outcome === 'win' && LEADERBOARD_VEHICLES.includes(data.vehicleId)) void this.submitOnline(data, language);
 
     const makeButton = (y: number, label: string, onClick: () => void): void => {
       this.add
