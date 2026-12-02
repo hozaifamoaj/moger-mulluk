@@ -280,7 +280,7 @@ export const SPAWN = {
 
 // §5.4: junctions and bus stops marked as jam zones cap traffic speed.
 export const JAM = {
-  speedCap: 60, // px/s
+  speedCap: 110, // px/s. Spec §5.4 says 60; raised after playtest feedback (the player was pinned to a crawling queue). TODO(tune)
   // Feedback fix: while the player is stopped in a jam zone with a vehicle
   // right ahead, the run timer is frozen (can't be penalised for a jam).
   freezeTimerWhenBlocked: true,
