@@ -216,3 +216,32 @@ describe('every playable vehicle', () => {
     expect(sim.state.player.health).toBeGreaterThan(50);
   });
 });
+
+describe('end of the road', () => {
+  const emptyMap = new RouteMap([
+    { id: 'open', length: 20000, lanes: 3, divider: true, density: 'low', spawn: {}, features: [] },
+  ]);
+
+  it('stops the car at the finish line and finishes the run, with a crash penalty when arriving fast', () => {
+    const sim = new Sim(1, emptyMap, 600);
+    const gas: Input = { throttle: 1, brake: 0, steer: 0, horn: false };
+    const events = [];
+    for (let i = 0; i < 60 * 10 && sim.state.runStatus === 'playing'; i++) events.push(...sim.step(SIM.stepSeconds, gas));
+
+    expect(sim.state.runStatus).toBe('finished');
+    expect(sim.state.player.y).toBeCloseTo(VEHICLES.car.length / 2, 5);
+    expect(sim.state.player.health).toBe(VEHICLES.car.health - RUN.endWallHealthLoss);
+    expect(events.some((e) => e.type === 'kerbContact' && e.healthLost === RUN.endWallHealthLoss)).toBe(true);
+  });
+
+  it('never lets the car go past the end of the road', () => {
+    const sim = new Sim(1, emptyMap, 600);
+    const gas: Input = { throttle: 1, brake: 0, steer: 0, horn: false };
+    let minY = Infinity;
+    for (let i = 0; i < 60 * 10; i++) {
+      sim.step(SIM.stepSeconds, gas);
+      minY = Math.min(minY, sim.state.player.y);
+    }
+    expect(minY).toBeGreaterThanOrEqual(VEHICLES.car.length / 2 - 1e-6);
+  });
+});

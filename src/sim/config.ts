@@ -408,6 +408,11 @@ export const RUN = {
     length: 300, // px
     maxSpeed: 20, // px/s
   },
+  // The road has an end wall at the finish line (feedback: players drove past
+  // the end into empty space). Arriving faster than finish.maxSpeed is a
+  // crash that costs this much health, then the car stops and the run ends.
+  // Not in the spec. TODO(tune)
+  endWallHealthLoss: 15,
 } as const;
 
 // §9 Scoring. Only the events the spec's table lists are scored; kerb/divider

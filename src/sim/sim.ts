@@ -1,6 +1,6 @@
 import type { Input, PedestrianState, PlayableVehicleId, SimEvent, SimState, TrafficVehicleState } from './types';
 import type { RouteMap } from './map';
-import { HEAT, JAM, ROAD, TRAFFIC_RULES, VEHICLES } from './config';
+import { HEAT, JAM, ROAD, RUN, TRAFFIC_RULES, VEHICLES } from './config';
 import { stepVehicle, applyHealthPenalty, applyHealthRegen } from './vehicle';
 import {
   resolveRoadContact,
@@ -120,10 +120,21 @@ export class Sim {
     // The road has a start edge: reversing stops at the wall instead of
     // driving off into the void behind the start line.
     const startWallY = this._startY + ROAD.startPadding - this._config.length / 2;
-    const movedPlayer =
+    let movedPlayer =
       steppedPlayer.y > startWallY
         ? { ...steppedPlayer, y: startWallY, speed: Math.max(0, steppedPlayer.speed) }
         : steppedPlayer;
+
+    // ...and an end edge: the car can't drive past the finish line into empty
+    // space. Arriving faster than the finish speed limit is a crash.
+    const endWallY = this._config.length / 2;
+    const endWallEvents: SimEvent[] = [];
+    if (movedPlayer.y < endWallY) {
+      const hitHard = steppedPlayer.speed > RUN.finish.maxSpeed;
+      const healthLost = hitHard ? Math.min(movedPlayer.health, RUN.endWallHealthLoss) : 0;
+      movedPlayer = { ...movedPlayer, y: endWallY, speed: 0, health: movedPlayer.health - healthLost };
+      if (hitHard) endWallEvents.push({ type: 'kerbContact', healthLost });
+    }
     const { state: playerAfterRoad, events: roadEvents } = resolveRoadContact(
       movedPlayer,
       this._config,
@@ -272,6 +283,7 @@ export class Sim {
 
     return [
       ...roadEvents,
+      ...endWallEvents,
       ...hornEvents,
       ...collisionEvents,
       ...nearMissEvents,
