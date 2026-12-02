@@ -90,7 +90,8 @@ describe('Sim', () => {
 
     const active = sim.state.traffic.filter((v) => v.active && v.y <= sim.state.player.y && v.type !== 'police' && v.type !== 'barrier' && v.type !== 'parked');
     const progress = map.totalLength - sim.state.player.y;
-    expect(active.length).toBe(Math.round(map.targetActiveCountAt(sim.state.player.y) * densityRamp(progress)));
+    // Topped up to at least the target; vehicles that overtook the player from behind can push it above.
+    expect(active.length).toBeGreaterThanOrEqual(Math.round(map.targetActiveCountAt(sim.state.player.y) * densityRamp(progress)));
   });
 
   it('fails on time, freezes state and stops emitting events once failed', () => {
