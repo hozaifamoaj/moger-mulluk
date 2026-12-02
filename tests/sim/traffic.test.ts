@@ -23,13 +23,17 @@ const map = createDefaultTestMap();
 
 // A player far behind the traffic window, so it never acts as an obstacle
 // unless a test explicitly moves it into range.
+// Default x for test vehicles: a lane centre, so they are on the carriageway
+// (vehicles off the road are moved back onto it by stepTraffic).
+const LANE_X = computeRoadEdges().footpathPlayerRightX + 45;
+
 const farPlayer = { x: 0, y: 1_000_000, width: 36, length: 72, speed: 0 };
 
 function freshVehicle(overrides: Partial<TrafficVehicleState> = {}): TrafficVehicleState {
   return {
     active: true,
     type: 'car',
-    x: 0,
+    x: LANE_X,
     y: 0,
     speed: 0,
     cruiseSpeed: car.speedMax,
@@ -221,17 +225,17 @@ describe('rickshaw/motorcycle continuous drift', () => {
   it('keeps a rickshaw oscillating within its configured amplitude around its base x', () => {
     const vehicle = freshVehicle({
       type: 'rickshaw',
-      x: 100,
+      x: 200,
       y: 10000,
       speed: 0,
       cruiseSpeed: 0,
-      drift: { baseX: 100, phase: 0 },
+      drift: { baseX: 200, phase: 0 },
     });
     const traffic = [vehicle];
 
     for (let i = 0; i < 300; i++) {
       stepTraffic(traffic, [0], farPlayer, [], dt, map, freshRng());
-      expect(Math.abs(vehicle.x - 100)).toBeLessThanOrEqual(RICKSHAW_DRIFT.amplitude + 1e-6);
+      expect(Math.abs(vehicle.x - 200)).toBeLessThanOrEqual(RICKSHAW_DRIFT.amplitude + 1e-6);
     }
   });
 
