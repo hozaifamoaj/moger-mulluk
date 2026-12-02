@@ -199,7 +199,7 @@ describe('detectFine', () => {
     const { fineActive, events } = detectFine(onWrongSide, car, policeMap);
 
     expect(fineActive).toBe(true);
-    expect(events).toContainEqual({ type: 'fine', healthLost: 0, fineReason: 'wrongSide' });
+    expect(events).toContainEqual({ type: 'fine', healthLost: 0, fineReason: 'wrongSide', inPoliceZone: true });
   });
 
   it('does not re-fire while the violation holds (debounced via fineActive)', () => {
@@ -235,7 +235,7 @@ describe('detectFine', () => {
     const { fineActive, events } = detectFine(onFootpath, moto, policeMap);
 
     expect(fineActive).toBe(true);
-    expect(events).toContainEqual({ type: 'fine', healthLost: 0, fineReason: 'footpath' });
+    expect(events).toContainEqual({ type: 'fine', healthLost: 0, fineReason: 'footpath', inPoliceZone: true });
   });
 
   it('still fines a motorcycle on the wrong side in a police zone', () => {
@@ -244,7 +244,7 @@ describe('detectFine', () => {
     const { fineActive, events } = detectFine(onWrongSide, moto, policeMap);
 
     expect(fineActive).toBe(true);
-    expect(events).toContainEqual({ type: 'fine', healthLost: 0, fineReason: 'wrongSide' });
+    expect(events).toContainEqual({ type: 'fine', healthLost: 0, fineReason: 'wrongSide', inPoliceZone: true });
   });
 });
 

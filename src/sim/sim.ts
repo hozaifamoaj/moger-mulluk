@@ -1,6 +1,6 @@
 import type { Input, PedestrianState, PlayableVehicleId, SimEvent, SimState, TrafficVehicleState } from './types';
 import type { RouteMap } from './map';
-import { JAM, ROAD, TRAFFIC_RULES, VEHICLES } from './config';
+import { HEAT, JAM, ROAD, TRAFFIC_RULES, VEHICLES } from './config';
 import { stepVehicle, applyHealthPenalty, applyHealthRegen } from './vehicle';
 import {
   resolveRoadContact,
@@ -14,7 +14,9 @@ import { createDefaultTestMap } from './map';
 import { createTrafficPool, stepTraffic } from './traffic';
 import { createPedestrianPool, placeWaitingPassengers, spawnPedestrians, stepPedestrians } from './pedestrian';
 import { stepHorn } from './horn';
-import { despawnBehindPlayer, fillInitialTraffic, placeParkedVehicles, spawnTraffic } from './spawner';
+import { despawnBehindPlayer, fillInitialTraffic, placeParkedVehicles, spawnPolice, spawnTraffic } from './spawner';
+import { trySpawnRoadblock } from './roadblock';
+import { createHeatState, heatPenaltyForPeak, stepHeat } from './heat';
 import { checkFail, checkFinish } from './run';
 import { finishBonus, scoreForEvent, starsForScore } from './scoring';
 import { Rng } from './rng';
@@ -93,6 +95,8 @@ export class Sim {
       stars: 0,
       timerFrozen: false,
       secondsSinceDamage: 0,
+      heat: createHeatState(),
+      heatPenalty: 0,
     };
   }
 
@@ -168,7 +172,16 @@ export class Sim {
       this._state.nearMissCount,
     );
 
-    const { fineActive, events: fineEvents } = detectFine(playerAfterCollision, this._config, this._map);
+    // §3.6: fines use the heat level in force before this step's own heat, and
+    // are limited to one every HEAT.fineMinGapSeconds.
+    const heatBefore = this._state.heat;
+    const { fineActive, outsideZoneViolation, events: fineEvents } = detectFine(
+      playerAfterCollision,
+      this._config,
+      this._map,
+      heatBefore.level,
+      heatBefore.secondsSinceFine >= HEAT.fineMinGapSeconds,
+    );
     const playerBeforeRegen = { ...playerAfterCollision, fineActive };
 
     // Feedback: a long crash-free stretch slowly repairs the vehicle.
@@ -184,20 +197,40 @@ export class Sim {
 
     const { events: pedestrianHitEvents } = detectPedestrianHit(playerAfterFine, this._pedestrians, this._config);
 
+    // §3.6: heat from this step's collisions, fines, outside-zone driving and horn spam.
+    const hornUsedThisStep = hornEvents.some((event) => event.type === 'hornUsed');
+    const heatStep = stepHeat(heatBefore, {
+      dt,
+      events: [...collisionEvents, ...fineEvents],
+      outsideZoneViolation,
+      hornPressedDuringCooldown: input.horn && !heatBefore.hornHeld && !hornUsedThisStep && hornCooldown > 0,
+      fineIssued: fineEvents.length > 0,
+      horn: input.horn,
+    });
+    let heat = heatStep.heat;
+
     despawnBehindPlayer(this._traffic, playerAfterFine.y);
-    spawnTraffic(
-      this._traffic,
-      this._rng,
-      { x: playerAfterFine.x, y: playerAfterFine.y, width: this._config.width, length: this._config.length },
-      this._map,
-    );
+    const spawnPlayer = {
+      x: playerAfterFine.x,
+      y: playerAfterFine.y,
+      width: this._config.width,
+      length: this._config.length,
+    };
+    spawnTraffic(this._traffic, this._rng, spawnPlayer, this._map);
+    // §5.5: police and roadblocks scale with heat; nothing is drawn at heat 0.
+    spawnPolice(this._traffic, this._rng, spawnPlayer, this._map, heat.level);
+    const roadblockEvents: SimEvent[] = [];
+    if (trySpawnRoadblock(this._traffic, this._rng, this._map, playerAfterFine.y, heat.level, heat.secondsSinceRoadblock)) {
+      heat = { ...heat, secondsSinceRoadblock: 0 };
+      roadblockEvents.push({ type: 'roadblockSpawned', healthLost: 0 });
+    }
     spawnPedestrians(this._pedestrians, this._rng, this._map, this._pedestrianSpawnTimers, dt);
 
     // Feedback fix: stuck behind a vehicle in a jam zone freezes the timer.
     const timerFrozen = JAM.freezeTimerWhenBlocked && this.isBlockedInJam(playerAfterFine);
-    const elapsedSeconds = this._state.elapsedSeconds + (timerFrozen ? 0 : dt);
+    const elapsedSeconds = this._state.elapsedSeconds + (timerFrozen ? 0 : dt) + heatStep.timePenalty;
     const scoredEvents = [...collisionEvents, ...nearMissEvents, ...fineEvents];
-    const scoreDelta = scoredEvents.reduce((sum, event) => sum + scoreForEvent(event), 0);
+    const scoreDelta = scoredEvents.reduce((sum, event) => sum + scoreForEvent(event, heatBefore.level), 0);
     const collisionCount =
       this._state.collisionCount + collisionEvents.filter((event) => event.collisionClass !== undefined).length;
     const fineCount = this._state.fineCount + fineEvents.length;
@@ -207,7 +240,9 @@ export class Sim {
     const finished = failReason === null && checkFinish(playerAfterFine);
 
     const runStatus = failReason !== null ? 'failed' : finished ? 'finished' : 'playing';
-    const score = this._state.score + scoreDelta + (finished ? finishBonus(elapsedSeconds) : 0);
+    // §9: the heat penalty (peak level) is taken once, at the finish, before stars.
+    const heatPenalty = finished ? heatPenaltyForPeak(heat.peakLevel) : 0;
+    const score = this._state.score + scoreDelta + (finished ? finishBonus(elapsedSeconds) - heatPenalty : 0);
     const stars = finished ? starsForScore(score) : 0;
 
     const runEvents: SimEvent[] = [];
@@ -231,6 +266,8 @@ export class Sim {
       stars,
       timerFrozen,
       secondsSinceDamage: regen.secondsSinceDamage,
+      heat,
+      heatPenalty,
     };
 
     return [
@@ -239,6 +276,8 @@ export class Sim {
       ...collisionEvents,
       ...nearMissEvents,
       ...fineEvents,
+      ...heatStep.events,
+      ...roadblockEvents,
       ...pedestrianHitEvents,
       ...runEvents,
     ];

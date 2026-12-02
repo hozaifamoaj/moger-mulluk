@@ -60,7 +60,7 @@ describe('Sim', () => {
 
   it('fills the traffic pool to the target density on construction', () => {
     const sim = new Sim(1, map, 10000);
-    const active = sim.state.traffic.filter((v) => v.active);
+    const active = sim.state.traffic.filter((v) => v.active && v.type !== 'police' && v.type !== 'barrier'); // §5.5: heat adds these on top of the density target
     expect(active.length).toBe(map.targetActiveCountAt(10000));
   });
 
@@ -70,7 +70,7 @@ describe('Sim', () => {
 
     for (let i = 0; i < 2000; i++) {
       sim.step(SIM.stepSeconds, input);
-      const active = sim.state.traffic.filter((v) => v.active);
+      const active = sim.state.traffic.filter((v) => v.active && v.type !== 'police' && v.type !== 'barrier'); // §5.5: heat adds these on top of the density target
       for (let a = 0; a < active.length; a++) {
         for (let b = a + 1; b < active.length; b++) {
           expect(rectsOverlap(active[a], active[b])).toBe(false);
@@ -87,7 +87,7 @@ describe('Sim', () => {
       sim.step(SIM.stepSeconds, input);
     }
 
-    const active = sim.state.traffic.filter((v) => v.active);
+    const active = sim.state.traffic.filter((v) => v.active && v.type !== 'police' && v.type !== 'barrier'); // §5.5: heat adds these on top of the density target
     const progress = map.totalLength - sim.state.player.y;
     expect(active.length).toBe(Math.round(map.targetActiveCountAt(sim.state.player.y) * densityRamp(progress)));
   });

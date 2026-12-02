@@ -211,6 +211,23 @@ export const TRAFFIC = {
     width: 36, // px
     length: 72, // px
   },
+  // §5.5 Police car: car-sized, follows the shared rules only (never pursues).
+  police: {
+    id: 'police',
+    speedMin: 200, // px/s
+    speedMax: 250, // px/s
+    width: 36, // px
+    length: 72, // px
+  },
+  // §5.5 Roadblock piece: a static barrier; two of them leave the gap. Width
+  // is set per piece at spawn, so only the length is fixed here.
+  barrier: {
+    id: 'barrier',
+    speedMin: 0, // px/s
+    speedMax: 0, // px/s
+    width: 0, // px: set per piece at spawn
+    length: 24, // px — TODO(tune): not given in §5.5
+  },
 } as const;
 
 // §5.1 Shared traffic rules.
@@ -408,6 +425,52 @@ export const SCORING = {
   finePoints: -100,
   twoStarThreshold: 1800,
   threeStarThreshold: 2600,
+} as const;
+
+// §3.6 Heat and §5.5 police/roadblocks. All values are starting points for
+// playtesting. TODO(tune)
+export const HEAT = {
+  maxValue: 100,
+  // §3.6 levels: heat value at which each level begins (index = level).
+  levelThresholds: [0, 15, 35, 55, 75, 90] as readonly number[],
+  maxLevel: 5,
+  // §3.6 sources.
+  sources: {
+    fineInPoliceZone: 25,
+    outsideZonePerSecond: 6, // footpath / wrong side outside a police zone
+    scrape: 5,
+    collision: 15,
+    highSpeedCollision: 30,
+    hornDuringCooldown: 2, // per press
+  },
+  // §3.6 decay: starts this long after the last heat was added.
+  decayGraceSeconds: 3,
+  decayPerSecond: 4,
+  // §3.6 fines: multiplier by level, rate limit, and the level from which
+  // fines also apply outside police zones.
+  fineMultipliers: [1, 1.25, 1.5, 1.75, 2, 2.5] as readonly number[],
+  fineRoundTo: 5,
+  fineMinGapSeconds: 2,
+  outsideZoneFineLevel: 2,
+  // §3.6 time penalty on a rise into one of these levels.
+  timePenaltyMinLevel: 3,
+  timePenaltySeconds: 3,
+  timePenaltyCooldownSeconds: 10,
+  // §9 heat penalty: points per level of peak heat, applied once at the finish.
+  penaltyPerPeakLevel: 50,
+  // §5.5 extra police cars by level (index = level).
+  policeCount: [0, 1, 2, 3, 4, 6] as readonly number[],
+  // §5.5 roadblocks.
+  roadblock: {
+    minLevel: 4,
+    gapWidth: 80, // px
+    gapMargin: 10, // px: the gap keeps at least this much barrier on each side
+    spacingSeconds: 25, // between roadblock spawns
+    leadDistance: 900, // px ahead of the player
+    finishExclusion: 1500, // px: none within this distance of the finish zone
+    clearMargin: 30, // px: no traffic within this of the barrier when it spawns
+    mergeClearance: 200, // px: no lane-count change within this of the barrier
+  },
 } as const;
 
 // §12.7 Online leaderboard: every Supabase call races against this timeout

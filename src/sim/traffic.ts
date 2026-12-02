@@ -101,6 +101,15 @@ export function stepTraffic(
   for (const index of sortedAscendingByY) {
     const vehicle = traffic[index];
 
+    // §5.5: roadblock pieces never move, whatever is ahead of them (the
+    // keep-distance rule would otherwise make them match a moving vehicle's speed).
+    if (vehicle.type === 'barrier') {
+      vehicle.speed = 0;
+      vehicle.stopTimer = 0;
+      alreadyMoved.push(vehicle);
+      continue;
+    }
+
     if (vehicle.stopTimer > 0) {
       vehicle.stopTimer = Math.max(0, vehicle.stopTimer - dt);
       vehicle.speed = 0;
@@ -140,7 +149,7 @@ export function stepTraffic(
     vehicle.y = newY;
     followRoadWidth(vehicle, previousY, map, traffic, player);
     if (!vehicle.active) continue;
-    applyDrift(vehicle, dt);
+    applyDrift(vehicle, dt, traffic, player, map);
     applySidewaysShift(vehicle, traffic, player, dt, map);
     maybeTriggerBusStop(vehicle, map, rng);
 
@@ -216,13 +225,26 @@ function outsideCarriageway(vehicle: TrafficVehicleState, lanes: number): boolea
 
 // §5.2: rickshaw ±12px/3s wave, motorcycle weave — a continuous sine drift
 // around a fixed base x, independent of the one-shot sideways shift below.
-function applyDrift(vehicle: TrafficVehicleState, dt: number): void {
+function applyDrift(
+  vehicle: TrafficVehicleState,
+  dt: number,
+  traffic: readonly TrafficVehicleState[],
+  player: Obstacle,
+  map: RouteMap,
+): void {
   const drift = vehicle.drift;
   if (!drift) return;
 
   drift.phase += dt;
   const config = vehicle.type === 'rickshaw' ? RICKSHAW_DRIFT : MOTORCYCLE_WEAVE;
-  vehicle.x = drift.baseX + config.amplitude * Math.sin((2 * Math.PI * drift.phase) / config.period);
+  const nextX = drift.baseX + config.amplitude * Math.sin((2 * Math.PI * drift.phase) / config.period);
+  // The weave never steers into another vehicle: queued behind a roadblock or
+  // a stopped bus, two weaving vehicles side by side would otherwise drift
+  // through each other. It holds its sideways position until the way is clear.
+  // (Unless it is currently off the carriageway, e.g. right after a lane merge.)
+  if (spotIsFree(vehicle, nextX, traffic, player) || outsideCarriageway(vehicle, map.laneCountAt(vehicle.y))) {
+    vehicle.x = nextX;
+  }
 }
 
 function applySidewaysShift(

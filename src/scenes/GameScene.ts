@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DISPLAY, DISPLAY_UNITS, ROAD, RUN, SIM, VEHICLES, VEHICLE_COLLISION, HORN } from '../sim/config';
+import { DISPLAY, DISPLAY_UNITS, ROAD, RUN, SIM, VEHICLES, VEHICLE_COLLISION, HORN, HEAT } from '../sim/config';
 import { computeRoadEdges } from '../sim/road';
 import { Sim } from '../sim/sim';
 import { RouteMap, validateSegments } from '../sim/map';
@@ -61,6 +61,7 @@ const LOW_TIME_SECONDS = 30; // timer turns red below this
 const AMBIENT = { count: 9, speedMin: 230, speedMax: 330, spawnAbove: 500, despawnBelow: 300, alpha: 0.4, tint: 0x8890a0 } as const;
 const AMBIENT_TEXTURES = [TRAFFIC_TEXTURE.car, TRAFFIC_TEXTURE.car, TRAFFIC_TEXTURE.cng, TRAFFIC_TEXTURE.bus] as const;
 const BLINK_INTERVAL_MS = 100; // §8.1: player sprite blinks while invulnerable
+const HEAT_FLASH_MS = 1000; // §10.1: heat stars flash this long after the level rises
 // §6: overbridge is a cosmetic-only structure (never collidable, §6/§8) drawn
 // as a translucent band spanning the full road width at the crossing's y.
 const OVERBRIDGE_VISUAL = { thickness: 24, alpha: 0.5, depth: 50 } as const;
@@ -108,6 +109,9 @@ export class GameScene extends Phaser.Scene {
   private countdownText!: Phaser.GameObjects.Text;
   private scoreSpeedText!: Phaser.GameObjects.Text;
   private timerText!: Phaser.GameObjects.Text;
+  // §10.1: heat stars under the timer; flashes for HEAT_FLASH_MS after a rise.
+  private heatText!: Phaser.GameObjects.Text;
+  private heatFlashUntilMs = 0;
   private progressBarFill!: Phaser.GameObjects.Rectangle;
   private ended = false;
 
@@ -234,6 +238,12 @@ export class GameScene extends Phaser.Scene {
 
     this.timerText = this.add
       .text(DISPLAY.width / 2, 8, '', { ...HUD_FONT_BOLD, fontSize: '44px', color: '#ffffff' })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(1000);
+
+    this.heatText = this.add
+      .text(DISPLAY.width / 2, 56, '', { ...HUD_FONT_BOLD, fontSize: '26px', color: '#ff6b6b' })
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
       .setDepth(1000);
@@ -365,6 +375,16 @@ export class GameScene extends Phaser.Scene {
         this.showFloatingText(t('honk', this.language), COLORS.hornText);
         this.audio.playHorn(this.vehicleId);
       }
+      if (event.type === 'heatChanged' && (event.heatLevel ?? 0) > (event.previousHeatLevel ?? 0)) {
+        this.heatFlashUntilMs = this.time.now + HEAT_FLASH_MS;
+        this.showFloatingText(t('heatUp', this.language), COLORS.fineText);
+        this.audio.playSiren();
+      }
+      if (event.type === 'timePenalty') this.showFloatingText(t('timePenalty', this.language), COLORS.pedestrianHitText);
+      if (event.type === 'roadblockSpawned') {
+        this.showFloatingText(t('roadblockAhead', this.language), COLORS.pedestrianHitText);
+        this.audio.playRoadblockWarning();
+      }
       if (event.type === 'vehicleCollision') this.audio.playCrash(event.collisionClass === 'scrape' ? 'light' : 'heavy');
       if (event.type === 'finish') this.endRun('win');
       if (event.type === 'fail') this.endRun('fail', event.failReason);
@@ -393,7 +413,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ended) return;
     this.ended = true;
 
-    const { score, elapsedSeconds, nearMissCount, collisionCount, fineCount, stars } = this.sim.state;
+    const { score, elapsedSeconds, nearMissCount, collisionCount, fineCount, stars, heat, heatPenalty } = this.sim.state;
     this.scene.start('Results', {
       outcome,
       failReason: failReason ?? null,
@@ -402,6 +422,8 @@ export class GameScene extends Phaser.Scene {
       nearMissCount,
       collisionCount,
       fineCount,
+      peakHeat: heat.peakLevel,
+      heatPenalty,
       stars,
       seed: this.sim.seed,
       vehicleId: this.vehicleId,
@@ -474,6 +496,7 @@ export class GameScene extends Phaser.Scene {
           `fps: ${this.game.loop.actualFps.toFixed(0)}`,
           `seed: ${this.sim.seed}`,
           `step: ${this.sim.state.stepCount}`,
+          `heat: ${this.sim.state.heat.value.toFixed(1)} (level ${this.sim.state.heat.level}, peak ${this.sim.state.heat.peakLevel})`,
         ].join('\n'),
       );
     }
@@ -496,6 +519,9 @@ export class GameScene extends Phaser.Scene {
 
       sprite.setPosition(vehicle.x, vehicle.y);
       sprite.setTexture(TRAFFIC_TEXTURE[vehicle.type]);
+      // §5.5: roadblock pieces are stretched to each piece's exact size; every other type uses its texture size.
+      if (vehicle.type === 'barrier') sprite.setDisplaySize(vehicle.width, vehicle.length);
+      else sprite.setScale(1);
 
       // M9 / §11: an occasional rickshaw bell, cosmetic only — a presentation-
       // side per-slot cooldown, since the sim has no concept of "has rung".
@@ -558,6 +584,11 @@ export class GameScene extends Phaser.Scene {
     this.timerText.setText(Math.ceil(secondsLeft).toString());
     this.timerText.setColor(secondsLeft <= LOW_TIME_SECONDS ? '#ff6666' : '#ffffff');
     this.jamText.setVisible(this.sim.state.timerFrozen);
+
+    const heatLevel = this.sim.state.heat.level;
+    this.heatText.setText('★'.repeat(heatLevel) + '☆'.repeat(HEAT.maxLevel - heatLevel));
+    const flashing = this.time.now < this.heatFlashUntilMs;
+    this.heatText.setAlpha(flashing && Math.floor(this.time.now / BLINK_INTERVAL_MS) % 2 === 0 ? 0.3 : heatLevel === 0 ? 0.5 : 1);
 
     const fraction = Math.max(0, Math.min(1, (this.map.totalLength - player.y) / this.map.totalLength));
     this.progressBarFill.setSize(DISPLAY.width * fraction, PROGRESS_BAR.height);

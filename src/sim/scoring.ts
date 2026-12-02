@@ -1,6 +1,7 @@
 // §9 Scoring: pure point math, kept separate from `sim.ts`.
 import type { SimEvent } from './types';
 import { RUN, SCORING } from './config';
+import { fineAmount } from './heat';
 
 /**
  * §9's table only scores near misses, fines and vehicle collisions — kerb/
@@ -11,12 +12,13 @@ import { RUN, SCORING } from './config';
  * repeated-contact event during the post-hit invulnerability window
  * (§8.1 rule 4) — not a new hit, so it scores 0.
  */
-export function scoreForEvent(event: SimEvent): number {
+export function scoreForEvent(event: SimEvent, heatLevel = 0): number {
   switch (event.type) {
     case 'nearMiss':
       return SCORING.nearMissPoints;
     case 'fine':
-      return SCORING.finePoints;
+      // §3.6 / §9: scaled by the heat level in force before this fine's own heat.
+      return fineAmount(heatLevel, SCORING.finePoints);
     case 'vehicleCollision':
       if (!event.collisionClass) return 0;
       return event.collisionClass === 'scrape' ? SCORING.scrapePoints : SCORING.collisionPoints;

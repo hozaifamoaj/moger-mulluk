@@ -12,6 +12,7 @@ import {
   MOTORCYCLE_WEAVE,
   MOTORCYCLE_WRONG_WAY,
   ROAD,
+  HEAT,
 } from './config';
 import { computeRoadEdges } from './road';
 
@@ -100,15 +101,59 @@ function fillSlots(
   map: RouteMap,
   pickY: () => number,
 ): void {
-  const activeCount = traffic.reduce((n, v) => n + (v.active && v.type !== 'parked' ? 1 : 0), 0);
-  let toSpawn = Math.round(map.targetActiveCountAt(player.y) * densityRamp(map.totalLength - player.y)) - activeCount;
+  const activeCount = traffic.reduce((n, v) => n + (v.active && countsTowardDensity(v.type) ? 1 : 0), 0);
+  const toSpawn = Math.round(map.targetActiveCountAt(player.y) * densityRamp(map.totalLength - player.y)) - activeCount;
+  spawnUnits(traffic, rng, player, map, pickY, toSpawn, null);
+}
+
+// Parked vehicles, police cars and roadblock pieces are not part of the
+// segment's density target (police: §5.5 adds them on top of it).
+function countsTowardDensity(type: TrafficVehicleState['type']): boolean {
+  return type !== 'parked' && type !== 'police' && type !== 'barrier';
+}
+
+/**
+ * §5.5: tops up police cars to the count for the current heat level, spawning
+ * ahead of the player exactly like other traffic. Draws no random numbers
+ * when nothing needs spawning, so heat 0 leaves every seed unchanged.
+ */
+export function spawnPolice(
+  traffic: TrafficVehicleState[],
+  rng: Rng,
+  player: PlayerLike,
+  map: RouteMap,
+  heatLevel: number,
+): void {
+  const target = HEAT.policeCount[Math.min(Math.max(heatLevel, 0), HEAT.maxLevel)];
+  const active = traffic.reduce((n, v) => n + (v.active && v.type === 'police' ? 1 : 0), 0);
+  spawnUnits(
+    traffic,
+    rng,
+    player,
+    map,
+    () => player.y - rng.range(SPAWN.offscreenSpawnDistance, SPAWN.aheadOfPlayerDistance),
+    target - active,
+    'police',
+  );
+}
+
+function spawnUnits(
+  traffic: TrafficVehicleState[],
+  rng: Rng,
+  player: PlayerLike,
+  map: RouteMap,
+  pickY: () => number,
+  count: number,
+  forcedType: 'police' | null,
+): void {
+  let toSpawn = count;
   if (toSpawn <= 0) return;
 
   const freeSlots = traffic.filter((v) => !v.active);
   let slotIndex = 0;
 
   while (toSpawn > 0 && slotIndex < freeSlots.length) {
-    const spawned = trySpawnGroup(freeSlots, slotIndex, traffic, rng, player, map, pickY);
+    const spawned = trySpawnGroup(freeSlots, slotIndex, traffic, rng, player, map, pickY, forcedType);
     if (spawned > 0) {
       slotIndex += spawned;
       toSpawn -= spawned;
@@ -132,10 +177,11 @@ function trySpawnGroup(
   player: PlayerLike,
   map: RouteMap,
   pickY: () => number,
+  forcedType: 'police' | null,
 ): number {
   for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
     const y = pickY();
-    const type = pickType(map.spawnTableAt(y), rng);
+    const type = forcedType ?? pickType(map.spawnTableAt(y), rng);
     if (!type) continue;
 
     const clusterSize =
@@ -149,12 +195,19 @@ function trySpawnGroup(
     // Feedback fix: spawn in a lane centre, never on a lane line, and always
     // leave at least one lane open in the window around the new vehicle.
     const lanes = map.laneCountAt(y);
-    const baseX = edges.footpathPlayerRightX + ROAD.laneWidth * (rng.int(0, lanes - 1) + 0.5);
+    const laneIndex = rng.int(0, lanes - 1);
 
-    const positions = Array.from({ length: clusterSize }, (_, i) => ({
-      x: baseX,
-      y: y + i * (config.length + RICKSHAW_CLUSTER.spacing),
-    }));
+    // Each cluster member is placed against the road width at its own y, so a
+    // cluster straddling the 3-to-2-lane merge never ends up on a kerb.
+    const positions = Array.from({ length: clusterSize }, (_, i) => {
+      const memberY = y + i * (config.length + RICKSHAW_CLUSTER.spacing);
+      const memberLanes = map.laneCountAt(memberY);
+      const memberEdges = computeRoadEdges(memberLanes);
+      return {
+        x: memberEdges.footpathPlayerRightX + ROAD.laneWidth * (Math.min(laneIndex, memberLanes - 1) + 0.5),
+        y: memberY,
+      };
+    });
 
     const blocked = positions.some(
       (p) =>
@@ -192,7 +245,7 @@ function pickType(
 
 function activateSlot(
   slot: TrafficVehicleState,
-  type: SpawnableTrafficType,
+  type: SpawnableTrafficType | 'police',
   x: number,
   y: number,
   config: TrafficVehicleConfig,

@@ -8,7 +8,7 @@ import type {
   VehicleConfig,
 } from './types';
 import type { RouteMap } from './map';
-import { COLLISION, NEAR_MISS, PEDESTRIAN, VEHICLE_COLLISION } from './config';
+import { COLLISION, HEAT, NEAR_MISS, PEDESTRIAN, VEHICLE_COLLISION } from './config';
 import { computeRoadEdges } from './road';
 import { circleOverlapsRect, satOverlap, satOverlapInflated, type RotatedRect } from './sat';
 
@@ -92,7 +92,9 @@ export function detectFine(
   player: PlayerVehicleState,
   config: VehicleConfig,
   map: RouteMap,
-): { fineActive: boolean; events: SimEvent[] } {
+  heatLevel = 0,
+  fineAllowed = true,
+): { fineActive: boolean; outsideZoneViolation: boolean; events: SimEvent[] } {
   const edges = computeRoadEdges(map.laneCountAt(player.y));
   const halfWidth = config.width / 2;
   const halfLength = config.length / 2;
@@ -100,15 +102,25 @@ export function detectFine(
 
   const onFootpath = player.x - halfExtentX < edges.footpathPlayerRightX;
   const onWrongSide = player.x + halfExtentX > edges.dividerLeftX;
-  const violating = (onFootpath || onWrongSide) && map.policeZoneAt(player.y);
+  const infraction = onFootpath || onWrongSide;
+  const inPoliceZone = map.policeZoneAt(player.y);
+  // §3.6: outside police zones the infraction is free (but adds heat) until
+  // heat level 2, from which it is fined everywhere.
+  const violating = infraction && (inPoliceZone || heatLevel >= HEAT.outsideZoneFineLevel);
 
   const events: SimEvent[] = [];
+  let fineActive = violating;
   if (violating && !player.fineActive) {
-    const fineReason: FineReason = onFootpath ? 'footpath' : 'wrongSide';
-    events.push({ type: 'fine', healthLost: 0, fineReason });
+    if (fineAllowed) {
+      const fineReason: FineReason = onFootpath ? 'footpath' : 'wrongSide';
+      events.push({ type: 'fine', healthLost: 0, fineReason, inPoliceZone });
+    } else {
+      // §3.6 rate limit: not fined yet; stays un-fined so it fires once allowed.
+      fineActive = false;
+    }
   }
 
-  return { fineActive: violating, events };
+  return { fineActive, outsideZoneViolation: infraction && !inPoliceZone, events };
 }
 
 function applyContactDamage(

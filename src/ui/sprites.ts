@@ -28,6 +28,8 @@ export const TRAFFIC_TEXTURE: Record<TrafficVehicleType, string> = {
   cng: 'sprite-traffic-cng',
   motorcycle: 'sprite-traffic-motorcycle',
   parked: 'sprite-traffic-parked',
+  police: 'sprite-traffic-police',
+  barrier: 'sprite-traffic-barrier',
 };
 
 export const PEDESTRIAN_TEXTURE = {
@@ -46,6 +48,8 @@ interface CarPalette {
 const PLAYER_CAR_PALETTE: CarPalette = { body: 0xe6e6e6, glass: 0x33475c, light: 0xff9500 };
 const TRAFFIC_CAR_PALETTE: CarPalette = { body: 0x5588ff, glass: 0x1f2c3d, light: 0xfff2a8 };
 const PARKED_PALETTE: CarPalette = { body: 0x7a7a7a, glass: 0x4a4a4a, light: 0x7a7a7a };
+// §5.5: police cars are dark blue with a red/blue light bar so they read at a glance.
+const POLICE_PALETTE: CarPalette = { body: 0x1f3a6e, glass: 0x0f1a30, light: 0xffffff };
 
 function darken(color: number, factor: number): number {
   const r = Math.round(((color >> 16) & 0xff) * factor);
@@ -55,6 +59,12 @@ function darken(color: number, factor: number): number {
 }
 
 function drawCar(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number, palette: CarPalette, lightsOn: boolean): void {
+  drawCarBody(g, w, l, palette, lightsOn);
+  g.generateTexture(key, w, l);
+}
+
+// Draws the car shapes without generating the texture, so callers can add details first.
+function drawCarBody(g: Phaser.GameObjects.Graphics, w: number, l: number, palette: CarPalette, lightsOn: boolean): void {
   g.clear();
   g.fillStyle(palette.body, 1);
   g.fillRoundedRect(0, 0, w, l, Math.min(w, l) * 0.18);
@@ -69,7 +79,6 @@ function drawCar(g: Phaser.GameObjects.Graphics, key: string, w: number, l: numb
     g.fillCircle(w * 0.2, l * 0.06, w * 0.1);
     g.fillCircle(w * 0.8, l * 0.06, w * 0.1);
   }
-  g.generateTexture(key, w, l);
 }
 
 interface MotoPalette {
@@ -154,6 +163,28 @@ function drawPedestrian(g: Phaser.GameObjects.Graphics, key: string, color: numb
   g.generateTexture(key, r * 2, r * 2);
 }
 
+function drawPolice(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number): void {
+  drawCarBody(g, w, l, POLICE_PALETTE, true);
+  g.fillStyle(0xe03131, 1); // light bar: red left, blue right
+  g.fillRect(w * 0.18, l * 0.42, w * 0.32, l * 0.1);
+  g.fillStyle(0x339af0, 1);
+  g.fillRect(w * 0.5, l * 0.42, w * 0.32, l * 0.1);
+  g.generateTexture(key, w, l);
+}
+
+// §5.5: a roadblock piece is a plain striped rectangle; GameScene stretches it
+// to each piece's exact width and length.
+function drawBarrier(g: Phaser.GameObjects.Graphics, key: string): void {
+  const w = 32;
+  const l = 24;
+  g.clear();
+  g.fillStyle(0xf2f2f2, 1);
+  g.fillRect(0, 0, w, l);
+  g.fillStyle(0xe03131, 1);
+  for (let x = 0; x < w; x += 16) g.fillRect(x, 0, 8, l);
+  g.generateTexture(key, w, l);
+}
+
 /**
  * Generates every texture used by GameScene into Phaser's shared
  * TextureManager. Runs once at Boot, before Menu/Game use any of these
@@ -169,6 +200,8 @@ export function buildSprites(scene: Phaser.Scene): void {
   drawCar(g, TRAFFIC_TEXTURE.parked, TRAFFIC.parked.width, TRAFFIC.parked.length, PARKED_PALETTE, false);
   drawMotorcycle(g, TRAFFIC_TEXTURE.motorcycle, TRAFFIC.motorcycle.width, TRAFFIC.motorcycle.length, TRAFFIC_MOTO_PALETTE);
   drawBus(g, TRAFFIC_TEXTURE.bus, TRAFFIC.bus.width, TRAFFIC.bus.length);
+  drawPolice(g, TRAFFIC_TEXTURE.police, TRAFFIC.police.width, TRAFFIC.police.length);
+  drawBarrier(g, TRAFFIC_TEXTURE.barrier);
   // Player versions of the Dhaka vehicles use distinct colours so they never blend into traffic.
   drawCng(g, PLAYER_TEXTURE.cng, VEHICLES.cng.width, VEHICLES.cng.length, 0xffd43b);
   drawRickshaw(g, PLAYER_TEXTURE.rickshaw, VEHICLES.rickshaw.width, VEHICLES.rickshaw.length, 0xff6fa5);

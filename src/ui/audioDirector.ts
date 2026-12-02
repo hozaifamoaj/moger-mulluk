@@ -159,6 +159,16 @@ export class AudioDirector {
     this.playNoiseBurst(heavy ? 0.4 : 0.22, heavy ? 220 : 550, heavy ? 0.24 : 0.14);
   }
 
+  // §11: rising two-tone siren when heat goes up.
+  playSiren(): void {
+    this.playTone([900, 700, 900, 700], 0.5, 'sawtooth', 0.08, 3000);
+  }
+
+  // §11: short low double beep when a roadblock appears ahead.
+  playRoadblockWarning(): void {
+    this.playTone([330, 330], 0.3, 'square', 0.1, 1800);
+  }
+
   playBell(): void {
     this.playTone([1900, 2300], 0.16, 'sine', 0.1, 4000);
   }

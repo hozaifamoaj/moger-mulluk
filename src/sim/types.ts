@@ -62,6 +62,9 @@ export type SimEventType =
   | 'fine'
   | 'pedestrianHit'
   | 'hornUsed'
+  | 'heatChanged'
+  | 'timePenalty'
+  | 'roadblockSpawned'
   | 'finish'
   | 'fail';
 
@@ -84,6 +87,14 @@ export interface SimEvent {
   trafficId?: number;
   // Present only on 'fine' events.
   fineReason?: FineReason;
+  // Present only on 'fine' events: true if the fine was inside a police zone
+  // (§3.6: those add heat directly; outside-zone fines do not).
+  inPoliceZone?: boolean;
+  // Present only on 'heatChanged' events (§3.6): the level before and after.
+  heatLevel?: number;
+  previousHeatLevel?: number;
+  // Present only on 'timePenalty' events: seconds removed from the timer.
+  penaltySeconds?: number;
   // Present only on 'pedestrianHit' events: the pool index of the pedestrian involved.
   pedestrianId?: number;
   // Present only on 'fail' events.
@@ -91,7 +102,19 @@ export interface SimEvent {
 }
 
 // §5.2 Traffic types. Rickshaw/CNG/motorcycle/parked arrive M4.
-export type TrafficVehicleType = 'car' | 'bus' | 'rickshaw' | 'cng' | 'motorcycle' | 'parked';
+export type TrafficVehicleType = 'car' | 'bus' | 'rickshaw' | 'cng' | 'motorcycle' | 'parked' | 'police' | 'barrier';
+
+// §3.6 Heat state, owned by the sim; see heat.ts.
+export interface HeatState {
+  value: number; // 0..HEAT.maxValue
+  level: number; // 0..HEAT.maxLevel, derived from value
+  peakLevel: number; // highest level reached this run
+  secondsSinceHeat: number; // since heat was last added; decay starts after the grace period
+  timePenaltyCooldown: number; // seconds until another time penalty may apply
+  secondsSinceFine: number; // for the one-fine-per-2s limit
+  secondsSinceRoadblock: number; // for the 25s roadblock spacing
+  hornHeld: boolean; // previous step's horn input, to detect a new press
+}
 
 export interface TrafficVehicleConfig {
   id: TrafficVehicleType;
@@ -223,4 +246,8 @@ export interface SimState {
   timerFrozen: boolean;
   // Seconds since the player last lost health; drives health regeneration.
   secondsSinceDamage: number;
+  // §3.6 heat.
+  heat: HeatState;
+  // §9: points deducted for peak heat, applied once at the finish (0 before).
+  heatPenalty: number;
 }

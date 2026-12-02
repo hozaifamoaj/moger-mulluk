@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DISPLAY, SCORING } from '../sim/config';
+import { DISPLAY, HEAT, SCORING } from '../sim/config';
 import type { FailReason, PlayableVehicleId } from '../sim/types';
 import * as storage from '../storage';
 import { bestKey, getAllBests, persistUnlocks, totalStars, type BestResult } from '../vehicles';
@@ -20,6 +20,8 @@ export interface ResultsData {
   nearMissCount: number;
   collisionCount: number;
   fineCount: number;
+  peakHeat: number; // §3.6
+  heatPenalty: number; // §9
   stars: 0 | 1 | 2 | 3;
   seed: number;
   vehicleId: PlayableVehicleId;
@@ -107,6 +109,8 @@ export class ResultsScene extends Phaser.Scene {
       `${t('nearMissesLabel', language)}: ${data.nearMissCount}`,
       `${t('collisionsLabel', language)}: ${data.collisionCount}`,
       `${t('finesLabel', language)}: ${data.fineCount}`,
+      `${t('peakHeatLabel', language)}: ${'★'.repeat(data.peakHeat)}${'☆'.repeat(HEAT.maxLevel - data.peakHeat)}`,
+      ...(data.outcome === 'win' ? [`${t('heatPenaltyLabel', language)}: −${data.heatPenalty}`] : []),
       `${t('bestLabel', language)}: ${bestScore === null ? '—' : Math.round(bestScore)}${isNewBest ? '  ' + t('newBest', language) : ''}`,
     ];
     this.add
@@ -120,7 +124,7 @@ export class ResultsScene extends Phaser.Scene {
       .setOrigin(0.5, 0);
 
     this.rankText = this.add
-      .text(centerX, 540, '', { fontSize: '18px', color: '#ffee66', fontFamily: FONT_FAMILY })
+      .text(centerX, 600, '', { fontSize: '18px', color: '#ffee66', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
 
     // The leaderboard database only accepts the two original vehicles; the
@@ -143,16 +147,16 @@ export class ResultsScene extends Phaser.Scene {
 
     const retry = () => this.scene.start('Game', { vehicleId: data.vehicleId });
     const toMenu = () => this.scene.start('Menu');
-    makeButton(580, t('retry', language), retry);
-    makeButton(640, t('changeVehicle', language), () => this.scene.start('VehicleSelect'));
-    makeButton(700, t('menu', language), toMenu);
+    makeButton(650, t('retry', language), retry);
+    makeButton(710, t('changeVehicle', language), () => this.scene.start('VehicleSelect'));
+    makeButton(770, t('menu', language), toMenu);
 
     // Keyboard: Enter or R retries straight away, Esc goes back to the menu.
     this.input.keyboard?.addKey('ENTER').on('down', retry);
     this.input.keyboard?.addKey('R').on('down', retry);
     this.input.keyboard?.addKey('ESC').on('down', toMenu);
     this.add
-      .text(centerX, 760, t('retryHint', language), { fontSize: '16px', color: '#8a9099', fontFamily: FONT_FAMILY })
+      .text(centerX, 830, t('retryHint', language), { fontSize: '16px', color: '#8a9099', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
   }
 
