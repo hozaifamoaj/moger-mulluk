@@ -2,7 +2,7 @@ import type { PedestrianState, TrafficVehicleState } from './types';
 import type { RouteMap } from './map';
 import { computeRoadEdges } from './road';
 import type { Rng } from './rng';
-import { SPAWN, TRAFFIC_RULES, JAM, BUS_STOP, RICKSHAW_DRIFT, MOTORCYCLE_WEAVE, CNG_CUTIN, PEDESTRIAN } from './config';
+import { ROAD, SPAWN, TRAFFIC_RULES, JAM, BUS_STOP, RICKSHAW_DRIFT, MOTORCYCLE_WEAVE, CNG_CUTIN, PEDESTRIAN } from './config';
 
 /** A fixed-size pool of inactive slots; the spawner activates/reuses them (CLAUDE.md rule 10). */
 export function createTrafficPool(): TrafficVehicleState[] {
@@ -110,7 +110,9 @@ export function stepTraffic(
 
     if (vehicle.direction === -1) {
       vehicle.speed = approach(vehicle.speed, vehicle.cruiseSpeed, maxDelta);
+      const previousY = vehicle.y;
       vehicle.y += vehicle.speed * dt;
+      followRoadWidth(vehicle, previousY, map, traffic, player);
       continue;
     }
 
@@ -134,13 +136,82 @@ export function stepTraffic(
       }
     }
 
+    const previousY = vehicle.y;
     vehicle.y = newY;
+    followRoadWidth(vehicle, previousY, map, traffic, player);
+    if (!vehicle.active) continue;
     applyDrift(vehicle, dt);
     applySidewaysShift(vehicle, traffic, player, dt, map);
     maybeTriggerBusStop(vehicle, map, rng);
 
     alreadyMoved.push(vehicle);
   }
+}
+
+/**
+ * When the road changes width under a vehicle (the 3-to-2-lane merge, §7.2),
+ * the road edges move but the vehicle's x doesn't, which used to leave cars on
+ * the footpath or divider. The vehicle moves with the left kerb, so lane
+ * centres stay aligned; one now outside the carriageway (the dropped lane) is
+ * snapped into the nearest remaining lane's centre.
+ */
+function followRoadWidth(
+  vehicle: TrafficVehicleState,
+  previousY: number,
+  map: RouteMap,
+  traffic: readonly TrafficVehicleState[],
+  player: Obstacle,
+): void {
+  const lanes = map.laneCountAt(vehicle.y);
+  if (lanes === map.laneCountAt(previousY) && !outsideCarriageway(vehicle, lanes)) return;
+
+  const before = computeRoadEdges(map.laneCountAt(previousY));
+  const after = computeRoadEdges(lanes);
+  const shift = after.footpathPlayerRightX - before.footpathPlayerRightX;
+  vehicle.x += shift;
+  if (vehicle.drift) vehicle.drift.baseX += shift;
+
+  if (!outsideCarriageway(vehicle, lanes) && spotIsFree(vehicle, vehicle.x, traffic, player)) return;
+
+  // The vehicle's lane was dropped, or it landed on top of another vehicle: move it into the nearest remaining lane
+  // that is actually free, never on top of another vehicle. If none is free it
+  // is simply removed (it is ahead of the player, a few px past the merge).
+  const nearest = Math.min(lanes - 1, Math.max(0, Math.floor((vehicle.x - after.footpathPlayerRightX) / ROAD.laneWidth)));
+  const order = Array.from({ length: lanes }, (_, lane) => lane).sort((a, b) => Math.abs(a - nearest) - Math.abs(b - nearest));
+  for (const lane of order) {
+    const centre = after.footpathPlayerRightX + ROAD.laneWidth * (lane + 0.5);
+    if (spotIsFree(vehicle, centre, traffic, player)) {
+      if (vehicle.drift) vehicle.drift.baseX += centre - vehicle.x;
+      vehicle.x = centre;
+      return;
+    }
+  }
+  vehicle.active = false;
+}
+
+function spotIsFree(
+  vehicle: TrafficVehicleState,
+  x: number,
+  traffic: readonly TrafficVehicleState[],
+  player: Obstacle,
+): boolean {
+  const gap = 2; // px: only genuine overlap counts, not the normal keep-distance gap
+  const clashes = (other: Obstacle): boolean =>
+    Math.abs(x - other.x) < vehicle.width / 2 + other.width / 2 &&
+    Math.abs(vehicle.y - other.y) < vehicle.length / 2 + other.length / 2 + gap;
+
+  if (clashes(player)) return false;
+  for (const other of traffic) {
+    if (other === vehicle || !other.active || other.direction !== 1) continue;
+    if (clashes(other)) return false;
+  }
+  return true;
+}
+
+function outsideCarriageway(vehicle: TrafficVehicleState, lanes: number): boolean {
+  const edges = computeRoadEdges(lanes);
+  const slack = 0.5;
+  return vehicle.x - vehicle.width / 2 < edges.footpathPlayerRightX - slack || vehicle.x + vehicle.width / 2 > edges.dividerLeftX + slack;
 }
 
 // §5.2: rickshaw ±12px/3s wave, motorcycle weave — a continuous sine drift
@@ -231,8 +302,12 @@ function clearForShift(
   const minY = vehicle.y - requiredHalfLength;
   const maxY = vehicle.y + requiredHalfLength;
 
-  const blocks = (other: Obstacle): boolean => {
-    const lateralOverlap = Math.abs(other.x - targetX) < vehicle.width / 2 + other.width / 2;
+  const blocks = (other: Obstacle, otherTargetX: number = other.x): boolean => {
+    // A vehicle already mid lane-change counts at both its current x and the x
+    // it is heading to, so two vehicles can't be sent into the same space.
+    const lateralOverlap =
+      Math.abs(other.x - targetX) < vehicle.width / 2 + other.width / 2 ||
+      Math.abs(otherTargetX - targetX) < vehicle.width / 2 + other.width / 2;
     if (!lateralOverlap) return false;
     const otherMinY = other.y - other.length / 2;
     const otherMaxY = other.y + other.length / 2;
@@ -243,7 +318,9 @@ function clearForShift(
 
   for (const other of traffic) {
     if (other === vehicle || !other.active) continue;
-    if (blocks(other)) return false;
+    const moving = other.sidewaysShift;
+    const heading = moving && moving.progress > 0 ? other.x + moving.side * (moving.magnitude - moving.progress) : other.x;
+    if (blocks(other, heading)) return false;
   }
 
   return true;

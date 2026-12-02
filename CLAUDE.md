@@ -32,7 +32,7 @@ npm run check      # typecheck + lint + test + build; must pass before a task is
 6. **Units inside the sim:** pixels, px/s, px/s², seconds, degrees in config and radians in code. Milliseconds only at the Phaser boundary and in `duration_ms`.
 7. **Coordinates:** x to the right, y down (as in Phaser). The player drives toward decreasing y. Route progress = start y − current y.
 8. **The sim emits events.** `step` returns the events that happened that step (collision, near miss, fine, pedestrian hit, finish, fail). HUD, audio and scenes react to events and read state. They never change sim state directly.
-9. **No AI.** Traffic and pedestrians follow only the fixed rules in spec §5 and §6. No pathfinding, perception systems, behaviour trees, personalities or decision-making beyond those rules.
+9. **No AI.** Traffic and pedestrians follow only the fixed rules in spec §5 and §6. No pathfinding, perception systems, behaviour trees, personalities or decision-making beyond those rules. Police cars and roadblocks (spec §5.5) are ordinary traffic under the same rule: heat changes how many spawn, never how they move. They must never pursue or steer toward the player.
 10. **No hot-path allocation.** Pool vehicles and pedestrians, reuse arrays and vectors inside `step`.
 11. **Storage** only through `src/storage.ts`: keys prefixed `mm.`, every call in try/catch, and the game must work when storage is empty, full or blocked.
 12. **Online** only in `src/online/`. No backend code, no server, no service-role key anywhere. Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are read. Gameplay never waits on the network.
