@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DISPLAY } from '../sim/config';
+import { DISPLAY, SCORING } from '../sim/config';
 import type { FailReason, PlayableVehicleId } from '../sim/types';
 import * as storage from '../storage';
 import { bestKey, getAllBests, persistUnlocks, totalStars, type BestResult } from '../vehicles';
@@ -56,14 +56,18 @@ export class ResultsScene extends Phaser.Scene {
     this.add.rectangle(0, 0, DISPLAY.width, DISPLAY.height, 0x111317, 1).setOrigin(0, 0);
 
     // §9/§16: a failed run has no stars and isn't a "result" to best against.
+    const previousBest = storage.get<BestResult | null>(bestKey(data.vehicleId), null);
+    let isNewBest = false;
     if (data.outcome === 'win') {
       const key = bestKey(data.vehicleId);
       const best = storage.get<BestResult>(key, { score: -Infinity, stars: 0 });
       if (data.score > best.score) {
         storage.set<BestResult>(key, { score: data.score, stars: data.stars });
+        isNewBest = true;
       }
       persistUnlocks(totalStars(getAllBests()));
     }
+    const bestScore = isNewBest ? data.score : (previousBest?.score ?? null);
 
     const title = data.outcome === 'win' ? t('finish', language) : t(FAIL_REASON_LABEL[data.failReason ?? 'time'], language);
     this.add
@@ -78,16 +82,33 @@ export class ResultsScene extends Phaser.Scene {
       .text(centerX, 210, '★'.repeat(data.stars) + '☆'.repeat(3 - data.stars), { fontSize: '32px', color: '#ffee66' })
       .setOrigin(0.5);
 
+    // How stars are earned, so the empty stars aren't a mystery.
+    const starsHelp =
+      data.outcome === 'win'
+        ? t('howStars', language)
+            .replace('{two}', String(SCORING.twoStarThreshold))
+            .replace('{three}', String(SCORING.threeStarThreshold))
+        : t('failNoStars', language);
+    this.add
+      .text(centerX, 252, starsHelp, {
+        fontSize: '16px',
+        color: '#aab0b8',
+        align: 'center',
+        wordWrap: { width: DISPLAY.width - 80 },
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0);
+
     const lines = [
       `${t('scoreLabel', language)}: ${Math.round(data.score)}`,
       `${t('timeLabel', language)}: ${formatDuration(data.durationSeconds)}`,
       `${t('nearMissesLabel', language)}: ${data.nearMissCount}`,
       `${t('collisionsLabel', language)}: ${data.collisionCount}`,
       `${t('finesLabel', language)}: ${data.fineCount}`,
-      `${t('seedLabel', language)}: ${data.seed}`,
+      `${t('bestLabel', language)}: ${bestScore === null ? '—' : Math.round(bestScore)}${isNewBest ? '  ' + t('newBest', language) : ''}`,
     ];
     this.add
-      .text(centerX, 280, lines.join('\n'), {
+      .text(centerX, 310, lines.join('\n'), {
         fontSize: '22px',
         color: '#ffffff',
         align: 'center',
@@ -97,7 +118,7 @@ export class ResultsScene extends Phaser.Scene {
       .setOrigin(0.5, 0);
 
     this.rankText = this.add
-      .text(centerX, 500, '', { fontSize: '18px', color: '#ffee66', fontFamily: FONT_FAMILY })
+      .text(centerX, 540, '', { fontSize: '18px', color: '#ffee66', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
 
     if (data.outcome === 'win') void this.submitOnline(data, language);
@@ -116,9 +137,19 @@ export class ResultsScene extends Phaser.Scene {
         .on('pointerup', onClick);
     };
 
-    makeButton(540, t('retry', language), () => this.scene.start('Game', { vehicleId: data.vehicleId }));
-    makeButton(600, t('changeVehicle', language), () => this.scene.start('VehicleSelect'));
-    makeButton(660, t('menu', language), () => this.scene.start('Menu'));
+    const retry = () => this.scene.start('Game', { vehicleId: data.vehicleId });
+    const toMenu = () => this.scene.start('Menu');
+    makeButton(580, t('retry', language), retry);
+    makeButton(640, t('changeVehicle', language), () => this.scene.start('VehicleSelect'));
+    makeButton(700, t('menu', language), toMenu);
+
+    // Keyboard: Enter or R retries straight away, Esc goes back to the menu.
+    this.input.keyboard?.addKey('ENTER').on('down', retry);
+    this.input.keyboard?.addKey('R').on('down', retry);
+    this.input.keyboard?.addKey('ESC').on('down', toMenu);
+    this.add
+      .text(centerX, 760, t('retryHint', language), { fontSize: '16px', color: '#8a9099', fontFamily: FONT_FAMILY })
+      .setOrigin(0.5);
   }
 
   // §10.2/§12.7: submits a win to the leaderboard. Nickname + a human check

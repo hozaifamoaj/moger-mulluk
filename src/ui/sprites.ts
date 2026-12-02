@@ -142,8 +142,10 @@ function drawCng(g: Phaser.GameObjects.Graphics, key: string, w: number, l: numb
 function drawPedestrian(g: Phaser.GameObjects.Graphics, key: string, color: number): void {
   g.clear();
   const r = PEDESTRIAN.radius;
-  g.fillStyle(darken(color, 0.65), 1); // shoulders (top-down shadow ring)
+  g.fillStyle(0xffffff, 1); // white outline so people read clearly against the dark road
   g.fillCircle(r, r, r);
+  g.fillStyle(darken(color, 0.65), 1); // shoulders (top-down shadow ring)
+  g.fillCircle(r, r, r - 1.5);
   g.fillStyle(color, 1); // head
   g.fillCircle(r, r, r * 0.6);
   g.generateTexture(key, r * 2, r * 2);

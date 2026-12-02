@@ -3,10 +3,10 @@ import { DISPLAY } from '../sim/config';
 import type { Input } from '../sim/types';
 
 const BUTTON = {
-  size: 72,
+  size: 96,
   margin: 16,
   gap: 12,
-  alpha: 0.35,
+  alpha: 0.5,
   color: 0xffffff,
 } as const;
 
@@ -23,6 +23,11 @@ export class TouchInput {
   private hornDown = false;
 
   constructor(scene: Phaser.Scene) {
+    // Phaser tracks only 2 pointers by default (mouse + one touch), so a
+    // finger on steer and another on gas/brake can't both register. Allow up
+    // to 4 simultaneous touches.
+    scene.input.addPointer(3);
+
     const bottom = DISPLAY.height - BUTTON.margin - BUTTON.size / 2;
 
     const leftX = BUTTON.margin + BUTTON.size / 2;
@@ -33,8 +38,8 @@ export class TouchInput {
     const hornX = DISPLAY.width - BUTTON.margin - BUTTON.size / 2;
     const brakeX = hornX - BUTTON.size - BUTTON.gap;
     const throttleX = brakeX - BUTTON.size - BUTTON.gap;
-    this.makeButton(scene, throttleX, bottom, '▲', (down) => (this.throttleDown = down));
-    this.makeButton(scene, brakeX, bottom, '■', (down) => (this.brakeDown = down));
+    this.makeButton(scene, throttleX, bottom, '▲', (down) => (this.throttleDown = down), 0x2a9d55);
+    this.makeButton(scene, brakeX, bottom, '■', (down) => (this.brakeDown = down), 0xcc4444);
     this.makeButton(scene, hornX, bottom, '♪', (down) => (this.hornDown = down));
   }
 
@@ -48,17 +53,25 @@ export class TouchInput {
     };
   }
 
-  private makeButton(scene: Phaser.Scene, x: number, y: number, label: string, setDown: (down: boolean) => void): void {
+  private makeButton(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    label: string,
+    setDown: (down: boolean) => void,
+    color: number = BUTTON.color,
+  ): void {
     const button = scene.add
-      .rectangle(x, y, BUTTON.size, BUTTON.size, BUTTON.color, BUTTON.alpha)
+      .rectangle(x, y, BUTTON.size, BUTTON.size, color, BUTTON.alpha)
       .setScrollFactor(0)
       .setDepth(3000)
       .setInteractive();
 
-    scene.add.text(x, y, label, { fontSize: '28px', color: '#ffffff' }).setOrigin(0.5).setScrollFactor(0).setDepth(3001);
+    scene.add.text(x, y, label, { fontSize: '40px', color: '#ffffff' }).setOrigin(0.5).setScrollFactor(0).setDepth(3001);
 
     button.on('pointerdown', () => setDown(true));
     button.on('pointerup', () => setDown(false));
     button.on('pointerout', () => setDown(false));
+    button.on('pointerupoutside', () => setDown(false));
   }
 }

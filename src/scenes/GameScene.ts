@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DISPLAY, ROAD, RUN, SIM, VEHICLES, VEHICLE_COLLISION, HORN } from '../sim/config';
+import { DISPLAY, DISPLAY_UNITS, ROAD, RUN, SIM, VEHICLES, VEHICLE_COLLISION, HORN } from '../sim/config';
 import { computeRoadEdges } from '../sim/road';
 import { Sim } from '../sim/sim';
 import { RouteMap, validateSegments } from '../sim/map';
@@ -9,6 +9,8 @@ import { getSettings, type Language } from '../settings';
 import { FONT_FAMILY, t } from '../ui/strings';
 import { PEDESTRIAN_TEXTURE, PLAYER_TEXTURE, TRAFFIC_TEXTURE } from '../ui/sprites';
 import { AudioDirector } from '../ui/audioDirector';
+import { getAllBests } from '../vehicles';
+import { updateSidePanels } from '../ui/sidePanels';
 import type { FailReason, PlayableVehicleId, SimEvent, VehicleConfig } from '../sim/types';
 
 const MAP_URL = 'assets/maps/mohakhali-banani.json';
@@ -42,12 +44,19 @@ const COLORS = {
 } as const;
 const LANE_MARKING = { dash: 40, gap: 40, width: 3 } as const;
 const CAMERA_PLAYER_SCREEN_FRACTION = 0.7; // §build-plan M2: car sits at ~70% of screen height
-// §10.1 HUD layout: top-left (score/speed, health), top-center (timer),
-// top-right (pause), top edge (route progress bar).
+// §10.1 HUD layout, on a solid top bar so it never overlaps traffic: score and
+// speed (left), timer (center), pause (right), best score (right, second row),
+// labelled health and horn bars (bottom row of the bar), route progress (top edge).
 const PROGRESS_BAR = { height: 6 } as const;
-const HUD_TEXT_Y = PROGRESS_BAR.height + 6;
-const HEALTH_BAR = { x: 8, y: HUD_TEXT_Y + 26, width: 150, height: 14 } as const;
-const HORN_BAR = { x: 8, y: HEALTH_BAR.y + HEALTH_BAR.height + 6, width: 150, height: 10 } as const;
+const HUD_BAR = { height: 116, color: 0x0d0f12, border: 0x3a3f46 } as const;
+const HEALTH_BAR = { x: 12, y: 82, width: 220, height: 24 } as const;
+const HORN_BAR = { x: 250, y: 82, width: 160, height: 24 } as const;
+const HUD_FONT_BOLD = { fontFamily: FONT_FAMILY, fontStyle: 'bold' } as const;
+const LOW_TIME_SECONDS = 30; // timer turns red below this
+// Decorative oncoming traffic on the opposite carriageway: pure presentation
+// (no collision, not part of the sim), so the "wrong side" isn't an empty road.
+const AMBIENT = { count: 9, speedMin: 230, speedMax: 330, spawnAbove: 500, despawnBelow: 300 } as const;
+const AMBIENT_TEXTURES = [TRAFFIC_TEXTURE.car, TRAFFIC_TEXTURE.car, TRAFFIC_TEXTURE.cng, TRAFFIC_TEXTURE.bus] as const;
 const BLINK_INTERVAL_MS = 100; // §8.1: player sprite blinks while invulnerable
 // §6: overbridge is a cosmetic-only structure (never collidable, §6/§8) drawn
 // as a translucent band spanning the full road width at the crossing's y.
@@ -80,6 +89,12 @@ export class GameScene extends Phaser.Scene {
   private audio!: AudioDirector;
   private wasBraking = false;
   private healthBarFill!: Phaser.GameObjects.Rectangle;
+  private healthLabel!: Phaser.GameObjects.Text;
+  private hornLabel!: Phaser.GameObjects.Text;
+  private bestText!: Phaser.GameObjects.Text;
+  private jamText!: Phaser.GameObjects.Text;
+  private bestScore: number | null = null;
+  private ambient: { sprite: Phaser.GameObjects.Sprite; speed: number }[] = [];
   private hornBarFill!: Phaser.GameObjects.Rectangle;
   private debugText!: Phaser.GameObjects.Text;
   private debugVisible = false;
@@ -123,7 +138,9 @@ export class GameScene extends Phaser.Scene {
     const seed = seedParam !== null && seedParam !== '' ? Number(seedParam) : Date.now();
     this.sim = new Sim(seed, this.map, undefined, this.vehicleId);
     this.keyboardInput = new KeyboardInput(this);
-    this.touchInput = this.sys.game.device.input.touch ? new TouchInput(this) : null;
+    // Touch controls on any touch-capable or coarse-pointer device (phones, tablets).
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    this.touchInput = this.sys.game.device.input.touch || coarse ? new TouchInput(this) : null;
 
     this.drawRoad();
     this.drawOverbridges();
@@ -141,6 +158,9 @@ export class GameScene extends Phaser.Scene {
       .sprite(this.sim.state.player.x, this.sim.state.player.y, PLAYER_TEXTURE[this.vehicleId])
       .setOrigin(0.5);
 
+    this.createAmbientTraffic();
+    updateSidePanels(language);
+
     // M9 / §11: procedurally synthesised audio (src/ui/audioDirector.ts).
     // GameScene's instance persists across restarts, so the continuous
     // engine/ambience nodes are torn down on shutdown and restarted fresh
@@ -153,27 +173,45 @@ export class GameScene extends Phaser.Scene {
     this.events.on('resume', () => this.audio.resume());
     this.events.once('shutdown', () => this.audio.teardown());
 
-    this.add
-      .rectangle(HEALTH_BAR.x, HEALTH_BAR.y, HEALTH_BAR.width, HEALTH_BAR.height, COLORS.healthBarBg)
-      .setOrigin(0, 0)
-      .setScrollFactor(0)
-      .setDepth(1000);
-    this.healthBarFill = this.add
-      .rectangle(HEALTH_BAR.x, HEALTH_BAR.y, HEALTH_BAR.width, HEALTH_BAR.height, COLORS.healthBarFill)
-      .setOrigin(0, 0)
-      .setScrollFactor(0)
-      .setDepth(1001);
+    this.bestScore = getAllBests()[this.vehicleId]?.score ?? null;
 
     this.add
-      .rectangle(HORN_BAR.x, HORN_BAR.y, HORN_BAR.width, HORN_BAR.height, COLORS.hornBarBg)
+      .rectangle(0, 0, DISPLAY.width, HUD_BAR.height, HUD_BAR.color, 1)
       .setOrigin(0, 0)
       .setScrollFactor(0)
-      .setDepth(1000);
-    this.hornBarFill = this.add
-      .rectangle(HORN_BAR.x, HORN_BAR.y, HORN_BAR.width, HORN_BAR.height, COLORS.hornBarReady)
+      .setDepth(999);
+    this.add
+      .rectangle(0, HUD_BAR.height, DISPLAY.width, 2, HUD_BAR.border, 1)
       .setOrigin(0, 0)
       .setScrollFactor(0)
-      .setDepth(1001);
+      .setDepth(999);
+
+    const bar = (x: number, y: number, width: number, height: number, fill: number): Phaser.GameObjects.Rectangle => {
+      this.add
+        .rectangle(x, y, width, height, COLORS.healthBarBg)
+        .setOrigin(0, 0)
+        .setScrollFactor(0)
+        .setDepth(1000)
+        .setStrokeStyle(2, 0x555b63);
+      return this.add.rectangle(x, y, width, height, fill).setOrigin(0, 0).setScrollFactor(0).setDepth(1001);
+    };
+    const barLabel = (bx: number, by: number, bw: number, bh: number): Phaser.GameObjects.Text =>
+      this.add
+        .text(bx + bw / 2, by + bh / 2, '', {
+          ...HUD_FONT_BOLD,
+          fontSize: '16px',
+          color: '#ffffff',
+          stroke: '#000000',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(1002);
+
+    this.healthBarFill = bar(HEALTH_BAR.x, HEALTH_BAR.y, HEALTH_BAR.width, HEALTH_BAR.height, COLORS.healthBarFill);
+    this.healthLabel = barLabel(HEALTH_BAR.x, HEALTH_BAR.y, HEALTH_BAR.width, HEALTH_BAR.height);
+    this.hornBarFill = bar(HORN_BAR.x, HORN_BAR.y, HORN_BAR.width, HORN_BAR.height, COLORS.hornBarReady);
+    this.hornLabel = barLabel(HORN_BAR.x, HORN_BAR.y, HORN_BAR.width, HORN_BAR.height);
 
     this.add
       .rectangle(0, 0, DISPLAY.width, PROGRESS_BAR.height, COLORS.healthBarBg)
@@ -187,34 +225,28 @@ export class GameScene extends Phaser.Scene {
       .setDepth(1001);
 
     this.scoreSpeedText = this.add
-      .text(8, HUD_TEXT_Y, '', {
-        fontSize: '16px',
-        color: '#ffffff',
-        backgroundColor: '#000000a0',
-        padding: { x: 6, y: 4 },
-        fontFamily: FONT_FAMILY,
-      })
+      .text(12, 14, '', { ...HUD_FONT_BOLD, fontSize: '24px', color: '#ffffff', lineSpacing: 6 })
       .setScrollFactor(0)
       .setDepth(1000);
 
     this.timerText = this.add
-      .text(DISPLAY.width / 2, HUD_TEXT_Y, '', {
-        fontSize: '18px',
-        color: '#ffffff',
-        backgroundColor: '#000000a0',
-        padding: { x: 8, y: 4 },
-        fontFamily: FONT_FAMILY,
-      })
+      .text(DISPLAY.width / 2, 8, '', { ...HUD_FONT_BOLD, fontSize: '44px', color: '#ffffff' })
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
       .setDepth(1000);
 
+    this.bestText = this.add
+      .text(DISPLAY.width - 12, 56, '', { ...HUD_FONT_BOLD, fontSize: '20px', color: '#ffee66' })
+      .setOrigin(1, 0)
+      .setScrollFactor(0)
+      .setDepth(1000);
+
     const pauseButton = this.add
-      .text(DISPLAY.width - 8, HUD_TEXT_Y, t('pause', language), {
-        fontSize: '16px',
+      .text(DISPLAY.width - 12, 14, t('pause', language), {
+        fontSize: '22px',
         color: '#ffffff',
-        backgroundColor: '#000000a0',
-        padding: { x: 8, y: 4 },
+        backgroundColor: '#2f343b',
+        padding: { x: 12, y: 6 },
         fontFamily: FONT_FAMILY,
       })
       .setOrigin(1, 0)
@@ -222,6 +254,19 @@ export class GameScene extends Phaser.Scene {
       .setDepth(1000)
       .setInteractive({ useHandCursor: true });
     pauseButton.on('pointerup', () => this.pauseGame());
+
+    this.jamText = this.add
+      .text(DISPLAY.width / 2, HUD_BAR.height + 12, t('jamPaused', language), {
+        ...HUD_FONT_BOLD,
+        fontSize: '22px',
+        color: '#ffcc00',
+        backgroundColor: '#000000c0',
+        padding: { x: 12, y: 6 },
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(1000)
+      .setVisible(false);
 
     this.countdownText = this.add
       .text(DISPLAY.width / 2, DISPLAY.height / 2, '', { fontSize: '96px', color: '#ffffff' })
@@ -233,7 +278,7 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.addKey('P').on('down', () => this.pauseGame());
 
     this.debugText = this.add
-      .text(8, 76, '', { fontSize: '16px', color: '#ffffff', backgroundColor: '#000000a0', padding: { x: 6, y: 4 } })
+      .text(8, HUD_BAR.height + 50, '', { fontSize: '16px', color: '#ffffff', backgroundColor: '#000000a0', padding: { x: 6, y: 4 } })
       .setScrollFactor(0)
       .setDepth(1000)
       .setVisible(this.debugVisible);
@@ -416,12 +461,13 @@ export class GameScene extends Phaser.Scene {
     this.renderHealthBar();
     this.renderHornBar();
     this.renderHud();
+    this.renderAmbient();
     this.applyCamera();
 
     if (this.debugVisible) {
       this.debugText.setText(
         [
-          `speed: ${player.speed.toFixed(0)} px/s`,
+          `speed: ${player.speed.toFixed(0)} px/s (${(Math.abs(player.speed) * DISPLAY_UNITS.kmhPerPxPerSecond).toFixed(0)} km/h)`,
           `fps: ${this.game.loop.actualFps.toFixed(0)}`,
           `seed: ${this.sim.seed}`,
           `step: ${this.sim.state.stepCount}`,
@@ -490,18 +536,25 @@ export class GameScene extends Phaser.Scene {
     const ready = this.sim.state.hornCooldown <= 0;
     this.hornBarFill.setSize(HORN_BAR.width * Math.max(0, Math.min(1, fraction)), HORN_BAR.height);
     this.hornBarFill.setFillStyle(ready ? COLORS.hornBarReady : COLORS.hornBarCharging);
+    this.hornLabel.setText(t('hornLabel', this.language));
   }
 
-  // §10.1 HUD: score/speed (top-left), countdown timer (top-center), and
-  // route progress (top edge bar, fraction of distance travelled so far).
+  // §10.1 HUD: score/speed (top-left), countdown timer (top-center), best
+  // score, and route progress (top edge bar, fraction of distance travelled).
   private renderHud(): void {
     const { player, score } = this.sim.state;
+    const kmh = Math.round(Math.abs(player.speed) * DISPLAY_UNITS.kmhPerPxPerSecond);
     this.scoreSpeedText.setText(
-      `${t('scoreLabel', this.language)}: ${Math.round(score)}   ${t('speedLabel', this.language)}: ${Math.abs(player.speed).toFixed(0)} px/s`,
+      `${t('scoreLabel', this.language)}: ${Math.round(score)}\n${t('speedLabel', this.language)}: ${kmh} ${t('kmh', this.language)}`,
+    );
+    this.bestText.setText(
+      `${t('bestLabel', this.language)}: ${this.bestScore === null ? '—' : Math.round(this.bestScore)}`,
     );
 
     const secondsLeft = Math.max(0, RUN.timeLimitSeconds - this.sim.state.elapsedSeconds);
     this.timerText.setText(Math.ceil(secondsLeft).toString());
+    this.timerText.setColor(secondsLeft <= LOW_TIME_SECONDS ? '#ff6666' : '#ffffff');
+    this.jamText.setVisible(this.sim.state.timerFrozen);
 
     const fraction = Math.max(0, Math.min(1, (this.map.totalLength - player.y) / this.map.totalLength));
     this.progressBarFill.setSize(DISPLAY.width * fraction, PROGRESS_BAR.height);
@@ -513,6 +566,39 @@ export class GameScene extends Phaser.Scene {
     this.healthBarFill.setFillStyle(
       fraction < VEHICLE_COLLISION.lowHealthThreshold ? COLORS.healthBarFillLow : COLORS.healthBarFill,
     );
+    this.healthLabel.setText(`${t('healthLabel', this.language)} ${Math.round(fraction * 100)}%`);
+  }
+
+  // Decorative oncoming traffic on the opposite carriageway (see AMBIENT).
+  private createAmbientTraffic(): void {
+    this.ambient = [];
+    for (let i = 0; i < AMBIENT.count; i++) {
+      const sprite = this.add
+        .sprite(0, 0, AMBIENT_TEXTURES[i % AMBIENT_TEXTURES.length])
+        .setOrigin(0.5)
+        .setRotation(Math.PI) // facing the player: they drive toward +y
+        .setAlpha(0.85);
+      this.ambient.push({ sprite, speed: AMBIENT.speedMin + Math.random() * (AMBIENT.speedMax - AMBIENT.speedMin) });
+      this.placeAmbient(this.ambient[i], true);
+    }
+  }
+
+  private placeAmbient(entry: { sprite: Phaser.GameObjects.Sprite; speed: number }, anywhere: boolean): void {
+    const top = this.sim.state.player.y - DISPLAY.height * CAMERA_PLAYER_SCREEN_FRACTION;
+    const edges = computeRoadEdges(this.map.laneCountAt(this.sim.state.player.y));
+    const lane = Math.floor(Math.random() * ROAD.oppositeLanes);
+    entry.sprite.x = edges.dividerRightX + ROAD.laneWidth * (lane + 0.5);
+    entry.sprite.y = anywhere ? top + Math.random() * DISPLAY.height : top - AMBIENT.spawnAbove * (0.2 + Math.random());
+  }
+
+  private renderAmbient(): void {
+    const dt = Math.min(this.game.loop.delta, SIM.maxFrameDeltaMs) / 1000;
+    const bottom = this.sim.state.player.y + DISPLAY.height * (1 - CAMERA_PLAYER_SCREEN_FRACTION);
+    for (const entry of this.ambient) {
+      entry.sprite.y += entry.speed * dt;
+      // Recycle once well below the screen, back above the top.
+      if (entry.sprite.y > bottom + AMBIENT.despawnBelow) this.placeAmbient(entry, false);
+    }
   }
 
   private applyCamera(): void {

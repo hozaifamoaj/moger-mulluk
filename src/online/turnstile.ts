@@ -19,15 +19,46 @@ declare global {
   }
 }
 
-// Renders the widget into `container` and calls `onToken` once the
-// challenge passes. Returns a cleanup function. If the script failed to
-// load (blocked network, ad blocker, offline dev), `window.turnstile` is
-// undefined — signInIfNeeded is then called without a token and simply
-// fails on a project that truly requires one, which is reported as
-// "leaderboard unavailable" like any other sign-in failure.
-export function renderTurnstile(container: HTMLElement, onToken: (token: string) => void): () => void {
-  if (!window.turnstile) return () => {};
+const TURNSTILE_SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+let scriptPromise: Promise<void> | null = null;
 
-  const widgetId = window.turnstile.render(container, { sitekey: TURNSTILE_SITE_KEY, callback: onToken });
-  return () => window.turnstile?.remove(widgetId);
+// Loads Cloudflare's script only when a challenge is actually about to be
+// shown (a leaderboard submission), not on every page load. Resolves even if
+// the script can't load (blocked network, ad blocker, offline dev):
+// `window.turnstile` is then simply undefined.
+function loadTurnstileScript(): Promise<void> {
+  if (window.turnstile) return Promise.resolve();
+  scriptPromise ??= new Promise<void>((resolve) => {
+    const script = document.createElement('script');
+    script.src = TURNSTILE_SCRIPT_URL;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      scriptPromise = null; // allow a retry next time
+      resolve();
+    };
+    document.head.appendChild(script);
+  });
+  return scriptPromise;
+}
+
+// Renders the widget into `container` (loading the script first) and calls
+// `onToken` once the challenge passes. Returns a cleanup function that is safe
+// to call before the script has loaded. If the script failed to load,
+// signInIfNeeded is called without a token and simply fails on a project that
+// truly requires one, which is reported as "leaderboard unavailable" like any
+// other sign-in failure.
+export function renderTurnstile(container: HTMLElement, onToken: (token: string) => void): () => void {
+  let widgetId: string | null = null;
+  let cancelled = false;
+
+  void loadTurnstileScript().then(() => {
+    if (cancelled || !window.turnstile) return;
+    widgetId = window.turnstile.render(container, { sitekey: TURNSTILE_SITE_KEY, callback: onToken });
+  });
+
+  return () => {
+    cancelled = true;
+    if (widgetId !== null) window.turnstile?.remove(widgetId);
+  };
 }

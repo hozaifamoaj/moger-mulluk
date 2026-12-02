@@ -42,6 +42,10 @@ test('boots into the Menu scene and Play transitions through Vehicle Select into
 
   await clickByName(page, 'Menu', 'play-button');
 
+  // First launch shows the how-to-play page before vehicle select; Enter dismisses it.
+  await page.waitForFunction(() => window.__game?.scene.isActive('HowToPlay') === true);
+  await page.keyboard.press('Enter');
+
   await page.waitForFunction(() => window.__game?.scene.isActive('VehicleSelect') === true);
   expect(await page.evaluate(() => window.__game?.scene.isActive('Menu'))).toBe(false);
 

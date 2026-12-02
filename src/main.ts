@@ -3,6 +3,7 @@ import { DISPLAY } from './sim/config';
 import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
 import { VehicleSelectScene } from './scenes/VehicleSelectScene';
+import { HowToPlayScene } from './scenes/HowToPlayScene';
 import { SettingsScene } from './scenes/SettingsScene';
 import { GameScene } from './scenes/GameScene';
 import { PauseScene } from './scenes/PauseScene';
@@ -19,7 +20,7 @@ const game = new Phaser.Game({
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [BootScene, MenuScene, VehicleSelectScene, SettingsScene, GameScene, PauseScene, ResultsScene, LeaderboardScene],
+  scene: [BootScene, MenuScene, HowToPlayScene, VehicleSelectScene, SettingsScene, GameScene, PauseScene, ResultsScene, LeaderboardScene],
 });
 
 // §3.5: the game pauses automatically when the browser tab is hidden or the

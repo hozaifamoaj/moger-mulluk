@@ -3,6 +3,10 @@ import { DISPLAY } from '../sim/config';
 import { getClient } from '../online/client';
 import { getSettings } from '../settings';
 import { FONT_FAMILY, t } from '../ui/strings';
+import { updateSidePanels } from '../ui/sidePanels';
+import * as storage from '../storage';
+
+export const HOW_TO_PLAY_SEEN_KEY = 'seenHowTo';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -12,6 +16,7 @@ export class MenuScene extends Phaser.Scene {
   create(): void {
     const { language } = getSettings();
     const centerX = DISPLAY.width / 2;
+    updateSidePanels(language);
 
     this.add
       .text(centerX, 445, t('gameTitle', language), { fontSize: '48px', color: '#ffffff', fontFamily: FONT_FAMILY })
@@ -29,10 +34,33 @@ export class MenuScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true })
       .setName('play-button');
 
-    playButton.on('pointerup', () => this.scene.start('VehicleSelect'));
+    // First time through, show the short how-to-play screen before vehicle select.
+    const play = () => {
+      if (storage.get<boolean>(HOW_TO_PLAY_SEEN_KEY, false)) this.scene.start('VehicleSelect');
+      else this.scene.start('HowToPlay', { next: 'VehicleSelect' });
+    };
+    playButton.on('pointerup', play);
+    this.input.keyboard?.addKey('ENTER').on('down', play);
+    this.input.keyboard?.addKey('SPACE').on('down', play);
+
+    this.add
+      .text(centerX, 580, t('startHint', language), { fontSize: '16px', color: '#8a9099', fontFamily: FONT_FAMILY })
+      .setOrigin(0.5);
+
+    const howButton = this.add
+      .text(centerX, 695, t('howToPlay', language), {
+        fontSize: '26px',
+        color: '#ffffff',
+        backgroundColor: '#444444',
+        padding: { x: 24, y: 10 },
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    howButton.on('pointerup', () => this.scene.start('HowToPlay', { next: 'Menu' }));
 
     const settingsButton = this.add
-      .text(centerX, 695, t('settings', language), {
+      .text(centerX, 765, t('settings', language), {
         fontSize: '26px',
         color: '#ffffff',
         backgroundColor: '#444444',
@@ -48,7 +76,7 @@ export class MenuScene extends Phaser.Scene {
     // (CLAUDE.md rule 12: missing env vars disable online features cleanly).
     if (getClient()) {
       const leaderboardButton = this.add
-        .text(centerX, 765, t('leaderboard', language), {
+        .text(centerX, 835, t('leaderboard', language), {
           fontSize: '26px',
           color: '#ffffff',
           backgroundColor: '#444444',
@@ -64,7 +92,7 @@ export class MenuScene extends Phaser.Scene {
     // see the on-screen buttons directly instead.
     if (!this.sys.game.device.input.touch) {
       this.add
-        .text(centerX, 835, t('controlsHint', language), {
+        .text(centerX, 910, t('controlsHint', language), {
           fontSize: '18px',
           color: '#cccccc',
           fontFamily: FONT_FAMILY,

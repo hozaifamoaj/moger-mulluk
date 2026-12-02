@@ -11,20 +11,56 @@
         background: #111317;
         overflow: hidden;
       }
-      #app {
+      #layout {
         display: flex;
         width: 100vw;
         height: 100vh;
       }
+      #app {
+        display: flex;
+        /* flex-basis 0 so the width comes from the layout, never from the canvas
+           inside it (otherwise Phaser's FIT scaling shrinks the game on every resize). */
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        height: 100vh;
+      }
+      /* Side panels fill the empty bars beside the portrait game on wide
+         screens (src/ui/sidePanels.ts); hidden on phones and portrait windows. */
+      .side {
+        display: none;
+        flex: 0 0 auto;
+        width: 22vw;
+        max-width: 340px;
+        box-sizing: border-box;
+        padding: 32px 20px;
+        color: #cfd3d8;
+        font-family: 'Nirmala UI', system-ui, sans-serif;
+        font-size: 16px;
+        line-height: 1.45;
+        overflow: hidden;
+      }
+      .side h2 {
+        margin: 0 0 16px;
+        font-size: 22px;
+        color: #ffffff;
+      }
+      .side p {
+        margin: 0 0 12px;
+      }
+      @media (min-aspect-ratio: 4/3) and (min-width: 900px) {
+        .side { display: block; }
+      }
     </style>
   </head>
   <body>
-    <div id="app"></div>
-    <!-- §12.7: Cloudflare Turnstile widget, used only when an anonymous
-         Supabase sign-in needs a fresh CAPTCHA token (src/online/turnstile.ts).
-         Loaded async/deferred so a slow or blocked CDN never delays the game
-         itself; src/online/turnstile.ts checks window.turnstile before use. -->
-    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <div id="layout">
+      <aside id="side-left" class="side"></aside>
+      <div id="app"></div>
+      <aside id="side-right" class="side"></aside>
+    </div>
+    <!-- §12.7: the Cloudflare Turnstile script is NOT loaded here; src/online/turnstile.ts
+         injects it only when a leaderboard submission needs a challenge. -->
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

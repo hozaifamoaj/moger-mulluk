@@ -38,11 +38,15 @@ export class PauseScene extends Phaser.Scene {
         .on('pointerup', onClick);
     };
 
-    makeButton(520, t('resume', language), () => {
+    const resume = () => {
       (this.scene.get('Game') as GameScene).resumeFromPause();
       this.scene.stop();
       this.scene.resume('Game');
-    });
+    };
+    makeButton(520, t('resume', language), resume);
+    // Esc (which opened this menu) and Enter both resume.
+    this.input.keyboard?.addKey('ESC').on('down', resume);
+    this.input.keyboard?.addKey('ENTER').on('down', resume);
 
     makeButton(590, t('restart', language), () => {
       // §3.2/§4.1: preserve the vehicle the player was running before the

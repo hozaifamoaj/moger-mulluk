@@ -4,6 +4,12 @@ export const DISPLAY = {
   height: 1280,
 } as const;
 
+// Presentation-only unit conversion: the sim works in px and px/s, players read
+// km/h. 0.3 puts the car's 420 px/s top speed at ~126 km/h. TODO(tune)
+export const DISPLAY_UNITS = {
+  kmhPerPxPerSecond: 0.3,
+} as const;
+
 // §12.6 Saved data: every localStorage key is prefixed with this.
 export const STORAGE_PREFIX = 'mm.';
 
