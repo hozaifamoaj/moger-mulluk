@@ -41,8 +41,8 @@ export const VEHICLES = {
     acceleration: 380, // px/s²
     braking: 520, // px/s² — TODO(tune): not given in §4.2; same guess as the car pending tuning
     steerRate: 220, // deg/s
-    width: 14, // px
-    length: 40, // px
+    width: 22, // px — spec §4.2 says 14; widened because it was too small to see (feedback)
+    length: 56, // px — spec §4.2 says 40 (feedback)
     health: 40,
     footpathAllowed: true, // §3.4: the motorcycle may ride onto the footpath
   },
@@ -135,8 +135,8 @@ export const TRAFFIC = {
     id: 'motorcycle',
     speedMin: 280, // px/s
     speedMax: 340, // px/s
-    width: 14, // px
-    length: 40, // px
+    width: 22, // px — spec §5.2 says 14; matches the player motorcycle (feedback)
+    length: 56, // px — spec §5.2 says 40
   },
   // §5.2: "Car or CNG size" — car size picked as the deterministic default.
   // TODO(tune): no rule is given for which map-placed parked vehicles use

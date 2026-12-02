@@ -39,7 +39,8 @@ interface CarPalette {
   light: number;
 }
 
-const PLAYER_CAR_PALETTE: CarPalette = { body: 0xe6e6e6, glass: 0x33475c, light: 0xfff2a8 };
+// Headlights are amber with a dark rim so they stay visible on the white body.
+const PLAYER_CAR_PALETTE: CarPalette = { body: 0xe6e6e6, glass: 0x33475c, light: 0xff9500 };
 const TRAFFIC_CAR_PALETTE: CarPalette = { body: 0x5588ff, glass: 0x1f2c3d, light: 0xfff2a8 };
 const PARKED_PALETTE: CarPalette = { body: 0x7a7a7a, glass: 0x4a4a4a, light: 0x7a7a7a };
 
@@ -58,9 +59,12 @@ function drawCar(g: Phaser.GameObjects.Graphics, key: string, w: number, l: numb
   g.fillRoundedRect(w * 0.15, l * 0.12, w * 0.7, l * 0.18, 2); // windshield (front)
   g.fillRoundedRect(w * 0.15, l * 0.78, w * 0.7, l * 0.12, 2); // rear glass
   if (lightsOn) {
+    g.fillStyle(0x1a1a1a, 1); // dark rim
+    g.fillCircle(w * 0.2, l * 0.06, w * 0.14);
+    g.fillCircle(w * 0.8, l * 0.06, w * 0.14);
     g.fillStyle(palette.light, 1);
-    g.fillCircle(w * 0.2, l * 0.05, w * 0.1);
-    g.fillCircle(w * 0.8, l * 0.05, w * 0.1);
+    g.fillCircle(w * 0.2, l * 0.06, w * 0.1);
+    g.fillCircle(w * 0.8, l * 0.06, w * 0.1);
   }
   g.generateTexture(key, w, l);
 }
@@ -71,17 +75,26 @@ interface MotoPalette {
   seat: number;
 }
 
-const PLAYER_MOTO_PALETTE: MotoPalette = { body: 0xe6e6e6, light: 0xfff2a8, seat: 0x2a2a2a };
+const PLAYER_MOTO_PALETTE: MotoPalette = { body: 0xe6e6e6, light: 0xff9500, seat: 0x2a2a2a };
 const TRAFFIC_MOTO_PALETTE: MotoPalette = { body: 0xff5577, light: 0xfff2a8, seat: 0x2a2a2a };
 
 function drawMotorcycle(g: Phaser.GameObjects.Graphics, key: string, w: number, l: number, palette: MotoPalette): void {
   g.clear();
+  g.fillStyle(0x1a1a1a, 1); // wheels (front and rear tyres)
+  g.fillRoundedRect(w * 0.38, 0, w * 0.24, l * 0.2, 2);
+  g.fillRoundedRect(w * 0.38, l * 0.8, w * 0.24, l * 0.2, 2);
   g.fillStyle(palette.body, 1);
-  g.fillRoundedRect(w * 0.2, l * 0.08, w * 0.6, l * 0.84, w * 0.2);
+  g.fillRoundedRect(w * 0.22, l * 0.1, w * 0.56, l * 0.8, w * 0.2);
   g.fillStyle(palette.seat, 1);
-  g.fillRect(w * 0.3, l * 0.55, w * 0.4, l * 0.3);
+  g.fillRect(w * 0.3, l * 0.58, w * 0.4, l * 0.26);
+  g.fillStyle(0x1a1a1a, 1); // handlebar
+  g.fillRect(0, l * 0.24, w, w * 0.12);
+  g.fillStyle(0x3d5afe, 1); // rider's helmet, seen from above
+  g.fillCircle(w * 0.5, l * 0.46, w * 0.26);
+  g.fillStyle(0x1a1a1a, 1); // headlight rim
+  g.fillCircle(w * 0.5, l * 0.12, w * 0.24);
   g.fillStyle(palette.light, 1);
-  g.fillCircle(w * 0.5, l * 0.1, w * 0.3);
+  g.fillCircle(w * 0.5, l * 0.12, w * 0.18);
   g.generateTexture(key, w, l);
 }
 
