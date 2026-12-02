@@ -101,9 +101,10 @@ export function stepTraffic(
   for (const index of sortedAscendingByY) {
     const vehicle = traffic[index];
 
-    // §5.5: roadblock pieces never move, whatever is ahead of them (the
-    // keep-distance rule would otherwise make them match a moving vehicle's speed).
-    if (vehicle.type === 'barrier') {
+    // §5.2 parked vehicles and §5.5 roadblock pieces never move, whatever is
+    // ahead of them (the keep-distance rule would otherwise make them match a
+    // moving vehicle's speed).
+    if (vehicle.type === 'barrier' || vehicle.type === 'parked') {
       vehicle.speed = 0;
       vehicle.stopTimer = 0;
       alreadyMoved.push(vehicle);
