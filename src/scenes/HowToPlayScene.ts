@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DISPLAY, SCORING } from '../sim/config';
+import { COMBO, DISPLAY, SCORING } from '../sim/config';
 import { getSettings } from '../settings';
 import * as storage from '../storage';
 import { FONT_FAMILY, t, type StringKey } from '../ui/strings';
@@ -60,10 +60,15 @@ export class HowToPlayScene extends Phaser.Scene {
     row((iy) => this.add.rectangle(ICON_X, iy, 56, 16, 0x55cc55).setStrokeStyle(2, 0x555b63), 'howHealth');
     row((iy) => this.add.rectangle(ICON_X, iy, 56, 16, 0x66ccff).setStrokeStyle(2, 0x555b63), 'howHorn');
     row((iy) => this.add.text(ICON_X, iy, '⚡', { fontSize: '32px' }).setOrigin(0.5), 'howNearMiss');
+    row((iy) => this.add.text(ICON_X, iy, '🔥', { fontSize: '32px' }).setOrigin(0.5), 'howCombo', {
+      '{window}': String(COMBO.windowSeconds),
+      '{max}': String(COMBO.maxMultiplier),
+    });
     row((iy) => this.add.text(ICON_X, iy, '★', { fontSize: '38px', color: '#ffee66' }).setOrigin(0.5), 'howStars', {
       '{two}': String(SCORING.twoStarThreshold),
       '{three}': String(SCORING.threeStarThreshold),
     });
+    row((iy) => this.add.text(ICON_X, iy, '👻', { fontSize: '32px' }).setOrigin(0.5), 'howDaily');
 
     const done = (): void => {
       storage.set<boolean>(HOW_TO_PLAY_SEEN_KEY, true);
