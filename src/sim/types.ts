@@ -65,6 +65,8 @@ export type SimEventType =
   | 'heatChanged'
   | 'timePenalty'
   | 'roadblockSpawned'
+  | 'comboChanged'
+  | 'comboBroken'
   | 'finish'
   | 'fail';
 
@@ -95,6 +97,11 @@ export interface SimEvent {
   previousHeatLevel?: number;
   // Present only on 'timePenalty' events: seconds removed from the timer.
   penaltySeconds?: number;
+  // Present only on 'comboChanged' (streak length now) and 'comboBroken'
+  // (streak length that was lost) events.
+  comboCount?: number;
+  // Present only on 'comboChanged' events: the near-miss multiplier now in force.
+  comboMultiplier?: number;
   // Present only on 'pedestrianHit' events: the pool index of the pedestrian involved.
   pedestrianId?: number;
   // Present only on 'fail' events.
@@ -250,4 +257,14 @@ export interface SimState {
   heat: HeatState;
   // §9: points deducted for peak heat, applied once at the finish (0 before).
   heatPenalty: number;
+  // §9 near-miss streak.
+  combo: ComboState;
+}
+
+// §9 near-miss streak: `count` near misses in a row, each within
+// COMBO.windowSeconds of the last; `peak` is the best streak this run.
+export interface ComboState {
+  count: number;
+  secondsSinceLast: number;
+  peak: number;
 }

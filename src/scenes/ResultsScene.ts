@@ -22,6 +22,7 @@ export interface ResultsData {
   fineCount: number;
   peakHeat: number; // §3.6
   heatPenalty: number; // §9
+  bestStreak: number; // §9 combo
   stars: 0 | 1 | 2 | 3;
   seed: number;
   vehicleId: PlayableVehicleId;
@@ -107,6 +108,7 @@ export class ResultsScene extends Phaser.Scene {
       `${t('scoreLabel', language)}: ${Math.round(data.score)}`,
       `${t('timeLabel', language)}: ${formatDuration(data.durationSeconds)}`,
       `${t('nearMissesLabel', language)}: ${data.nearMissCount}`,
+      `${t('bestStreakLabel', language)}: ${data.bestStreak}`,
       `${t('collisionsLabel', language)}: ${data.collisionCount}`,
       `${t('finesLabel', language)}: ${data.fineCount}`,
       `${t('peakHeatLabel', language)}: ${'★'.repeat(data.peakHeat)}${'☆'.repeat(HEAT.maxLevel - data.peakHeat)}`,

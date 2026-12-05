@@ -17,6 +17,7 @@ import { stepHorn } from './horn';
 import { despawnBehindPlayer, fillInitialTraffic, placeParkedVehicles, spawnPolice, spawnTraffic, spawnTrafficBehind } from './spawner';
 import { trySpawnRoadblock } from './roadblock';
 import { createHeatState, heatPenaltyForPeak, stepHeat } from './heat';
+import { createComboState, stepCombo } from './combo';
 import { checkFail, checkFinish } from './run';
 import { finishBonus, scoreForEvent, starsForScore } from './scoring';
 import { Rng } from './rng';
@@ -105,6 +106,7 @@ export class Sim {
       secondsSinceDamage: 0,
       heat: createHeatState(),
       heatPenalty: 0,
+      combo: createComboState(),
     };
   }
 
@@ -250,7 +252,9 @@ export class Sim {
     const timerFrozen = JAM.freezeTimerWhenBlocked && this.isBlockedInJam(playerAfterFine);
     const elapsedSeconds = this._state.elapsedSeconds + (timerFrozen ? 0 : dt) + heatStep.timePenalty;
     const scoredEvents = [...collisionEvents, ...nearMissEvents, ...fineEvents];
-    const scoreDelta = scoredEvents.reduce((sum, event) => sum + scoreForEvent(event, heatBefore.level), 0);
+    const comboStep = stepCombo(this._state.combo, scoredEvents, dt);
+    const scoreDelta =
+      scoredEvents.reduce((sum, event) => sum + scoreForEvent(event, heatBefore.level), 0) + comboStep.bonusPoints;
     const collisionCount =
       this._state.collisionCount + collisionEvents.filter((event) => event.collisionClass !== undefined).length;
     const fineCount = this._state.fineCount + fineEvents.length;
@@ -288,6 +292,7 @@ export class Sim {
       secondsSinceDamage: regen.secondsSinceDamage,
       heat,
       heatPenalty,
+      combo: comboStep.combo,
     };
 
     return [
@@ -297,6 +302,7 @@ export class Sim {
       ...collisionEvents,
       ...nearMissEvents,
       ...fineEvents,
+      ...comboStep.events,
       ...heatStep.events,
       ...roadblockEvents,
       ...pedestrianHitEvents,

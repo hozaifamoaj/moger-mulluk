@@ -442,6 +442,14 @@ export const SCORING = {
   threeStarThreshold: 2600,
 } as const;
 
+// §9 Streak combo: consecutive near misses scale near-miss points. All values
+// are starting points for playtesting. TODO(tune)
+export const COMBO = {
+  windowSeconds: 4, // max gap between near misses before the streak lapses
+  multiplierStep: 0.25, // added to the multiplier for each near miss after the first
+  maxMultiplier: 2, // cap; keeps 40 near misses at <= 2,000 points (§12.7 5,000 score cap)
+} as const;
+
 // §3.6 Heat and §5.5 police/roadblocks. All values are starting points for
 // playtesting. TODO(tune)
 export const HEAT = {

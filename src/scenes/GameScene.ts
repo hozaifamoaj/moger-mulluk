@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { DISPLAY, DISPLAY_UNITS, ROAD, RUN, SIM, VEHICLES, VEHICLE_COLLISION, HORN, HEAT } from '../sim/config';
 import { computeRoadEdges } from '../sim/road';
 import { Sim } from '../sim/sim';
+import { comboMultiplier } from '../sim/combo';
 import { RouteMap, validateSegments } from '../sim/map';
 import { KeyboardInput } from '../ui/KeyboardInput';
 import { TouchInput } from '../ui/TouchInput';
@@ -122,6 +123,7 @@ export class GameScene extends Phaser.Scene {
   private timerText!: Phaser.GameObjects.Text;
   // §10.1: heat stars under the timer; flashes for HEAT_FLASH_MS after a rise.
   private heatText!: Phaser.GameObjects.Text;
+  private comboText!: Phaser.GameObjects.Text;
   private heatFlashUntilMs = 0;
   private progressBarFill!: Phaser.GameObjects.Rectangle;
   private ended = false;
@@ -260,6 +262,12 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(1000);
 
+    this.comboText = this.add
+      .text(DISPLAY.width / 2, 92, '', { ...HUD_FONT_BOLD, fontSize: '24px', color: '#ffee66' })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(1000);
+
     this.bestText = this.add
       .text(DISPLAY.width - 12, 56, '', { ...HUD_FONT_BOLD, fontSize: '20px', color: '#ffee66' })
       .setOrigin(1, 0)
@@ -382,6 +390,9 @@ export class GameScene extends Phaser.Scene {
     for (const event of events) {
       if (event.type === 'nearMiss') this.showFloatingText(t('nearMiss', this.language), COLORS.nearMissText);
       if (event.type === 'fine') this.showFloatingText(t('fine', this.language), COLORS.fineText);
+      if (event.type === 'comboBroken' && (event.comboCount ?? 0) >= 2) {
+        this.showFloatingText(t('comboBroken', this.language), COLORS.fineText);
+      }
       if (event.type === 'pedestrianHit') this.showFloatingText(t('pedestrianHit', this.language), COLORS.pedestrianHitText);
       if (event.type === 'hornUsed') {
         this.showFloatingText(t('honk', this.language), COLORS.hornText);
@@ -425,7 +436,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ended) return;
     this.ended = true;
 
-    const { score, elapsedSeconds, nearMissCount, collisionCount, fineCount, stars, heat, heatPenalty } = this.sim.state;
+    const { score, elapsedSeconds, nearMissCount, collisionCount, fineCount, stars, heat, heatPenalty, combo } = this.sim.state;
     this.scene.start('Results', {
       outcome,
       failReason: failReason ?? null,
@@ -436,6 +447,7 @@ export class GameScene extends Phaser.Scene {
       fineCount,
       peakHeat: heat.peakLevel,
       heatPenalty,
+      bestStreak: combo.peak,
       stars,
       seed: this.sim.seed,
       vehicleId: this.vehicleId,
@@ -602,6 +614,11 @@ export class GameScene extends Phaser.Scene {
     this.heatText.setText('★'.repeat(heatLevel) + '☆'.repeat(HEAT.maxLevel - heatLevel));
     const flashing = this.time.now < this.heatFlashUntilMs;
     this.heatText.setAlpha(flashing && Math.floor(this.time.now / BLINK_INTERVAL_MS) % 2 === 0 ? 0.3 : heatLevel === 0 ? 0.5 : 1);
+
+    const { count: comboCount } = this.sim.state.combo;
+    this.comboText.setText(
+      comboCount >= 2 ? `${t('comboLabel', this.language)} ×${comboMultiplier(comboCount).toFixed(2)}  (${comboCount})` : '',
+    );
 
     const fraction = Math.max(0, Math.min(1, (this.map.totalLength - player.y) / this.map.totalLength));
     this.progressBarFill.setSize(DISPLAY.width * fraction, PROGRESS_BAR.height);
