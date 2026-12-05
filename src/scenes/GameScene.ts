@@ -3,6 +3,7 @@ import { DISPLAY, DISPLAY_UNITS, ROAD, RUN, SIM, VEHICLES, VEHICLE_COLLISION, HO
 import { computeRoadEdges } from '../sim/road';
 import { Sim } from '../sim/sim';
 import { comboMultiplier } from '../sim/combo';
+import { dailySeed, dhakaDayNumber } from '../daily';
 import { RouteMap, validateSegments } from '../sim/map';
 import { KeyboardInput } from '../ui/KeyboardInput';
 import { TouchInput } from '../ui/TouchInput';
@@ -87,12 +88,15 @@ const AUDIO = {
 
 export interface GameSceneData {
   vehicleId?: PlayableVehicleId;
+  // Daily challenge: seed comes from today's Dhaka date instead of the clock.
+  daily?: boolean;
 }
 
 export class GameScene extends Phaser.Scene {
   private sim!: Sim;
   private map!: RouteMap;
   private vehicleId!: PlayableVehicleId;
+  private dailyDay: number | null = null;
   private vehicleConfig!: VehicleConfig;
   private language!: Language;
   private keyboardInput!: KeyboardInput;
@@ -155,7 +159,13 @@ export class GameScene extends Phaser.Scene {
     this.map = this.loadMap();
 
     const seedParam = new URLSearchParams(window.location.search).get('seed');
-    const seed = seedParam !== null && seedParam !== '' ? Number(seedParam) : Date.now();
+    this.dailyDay = data?.daily ? dhakaDayNumber(Date.now()) : null;
+    const seed =
+      this.dailyDay !== null
+        ? dailySeed(this.dailyDay)
+        : seedParam !== null && seedParam !== ''
+          ? Number(seedParam)
+          : Date.now();
     this.sim = new Sim(seed, this.map, undefined, this.vehicleId);
     this.keyboardInput = new KeyboardInput(this);
     // Touch controls on any touch-capable or coarse-pointer device (phones, tablets).
@@ -451,6 +461,7 @@ export class GameScene extends Phaser.Scene {
       stars,
       seed: this.sim.seed,
       vehicleId: this.vehicleId,
+      dailyDay: this.dailyDay,
     });
   }
 
@@ -467,6 +478,11 @@ export class GameScene extends Phaser.Scene {
   // Read by PauseScene's Restart button so the chosen vehicle survives a restart.
   get currentVehicleId(): PlayableVehicleId {
     return this.vehicleId;
+  }
+
+  // Read by PauseScene's Restart button so a daily run restarts as a daily run.
+  get currentDaily(): boolean {
+    return this.dailyDay !== null;
   }
 
   // Used by main.ts when the tab is hidden or loses focus: opens the normal

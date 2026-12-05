@@ -11,6 +11,7 @@ import { buildScorePayload } from '../online/scorePayload';
 import { enqueuePending } from '../online/pending';
 import { showIdentityPrompt } from '../ui/identityPrompt';
 import pkg from '../../package.json';
+import { getDaily, recordDailyWin, saveDaily, todaysBest, visibleStreak } from '../daily';
 
 export interface ResultsData {
   outcome: 'win' | 'fail';
@@ -26,6 +27,7 @@ export interface ResultsData {
   stars: 0 | 1 | 2 | 3;
   seed: number;
   vehicleId: PlayableVehicleId;
+  dailyDay?: number | null; // set for daily challenge runs (Dhaka day number)
 }
 
 const LEADERBOARD_VEHICLES: readonly PlayableVehicleId[] = ['car', 'motorcycle'];
@@ -74,6 +76,25 @@ export class ResultsScene extends Phaser.Scene {
     }
     const bestScore = isNewBest ? data.score : (previousBest?.score ?? null);
 
+    // Daily challenge: its own per-day best and day streak.
+    const dailyDay = data.dailyDay ?? null;
+    let dailyLines: string[] = [];
+    if (dailyDay !== null) {
+      let daily = getDaily();
+      let isNewDailyBest = false;
+      if (data.outcome === 'win') {
+        const recorded = recordDailyWin(daily, dailyDay, data.vehicleId, data.score);
+        daily = recorded.state;
+        isNewDailyBest = recorded.isNewBest;
+        saveDaily(daily);
+      }
+      const dailyBest = todaysBest(daily, dailyDay, data.vehicleId);
+      dailyLines = [
+        `${t('dailyBestLabel', language)}: ${dailyBest === null ? '—' : Math.round(dailyBest)}${isNewDailyBest ? '  ' + t('newBest', language) : ''}`,
+        `${t('dailyStreakLabel', language)}: ${visibleStreak(daily, dailyDay)}`,
+      ];
+    }
+
     const title = data.outcome === 'win' ? t('finish', language) : t(FAIL_REASON_LABEL[data.failReason ?? 'time'], language);
     this.add
       .text(centerX, 150, title, {
@@ -114,19 +135,20 @@ export class ResultsScene extends Phaser.Scene {
       `${t('peakHeatLabel', language)}: ${'★'.repeat(data.peakHeat)}${'☆'.repeat(HEAT.maxLevel - data.peakHeat)}`,
       ...(data.outcome === 'win' ? [`${t('heatPenaltyLabel', language)}: −${data.heatPenalty}`] : []),
       `${t('bestLabel', language)}: ${bestScore === null ? '—' : Math.round(bestScore)}${isNewBest ? '  ' + t('newBest', language) : ''}`,
+      ...dailyLines,
     ];
     this.add
       .text(centerX, 310, lines.join('\n'), {
         fontSize: '22px',
         color: '#ffffff',
         align: 'center',
-        lineSpacing: 10,
+        lineSpacing: 6,
         fontFamily: FONT_FAMILY,
       })
       .setOrigin(0.5, 0);
 
     this.rankText = this.add
-      .text(centerX, 600, '', { fontSize: '18px', color: '#ffee66', fontFamily: FONT_FAMILY })
+      .text(centerX, 700, '', { fontSize: '18px', color: '#ffee66', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
 
     // The leaderboard database only accepts the two original vehicles; the
@@ -147,18 +169,18 @@ export class ResultsScene extends Phaser.Scene {
         .on('pointerup', onClick);
     };
 
-    const retry = () => this.scene.start('Game', { vehicleId: data.vehicleId });
+    const retry = () => this.scene.start('Game', { vehicleId: data.vehicleId, daily: dailyDay !== null });
     const toMenu = () => this.scene.start('Menu');
-    makeButton(650, t('retry', language), retry);
-    makeButton(710, t('changeVehicle', language), () => this.scene.start('VehicleSelect'));
-    makeButton(770, t('menu', language), toMenu);
+    makeButton(750, t('retry', language), retry);
+    makeButton(810, t('changeVehicle', language), () => this.scene.start('VehicleSelect', { daily: dailyDay !== null }));
+    makeButton(870, t('menu', language), toMenu);
 
     // Keyboard: Enter or R retries straight away, Esc goes back to the menu.
     this.input.keyboard?.addKey('ENTER').on('down', retry);
     this.input.keyboard?.addKey('R').on('down', retry);
     this.input.keyboard?.addKey('ESC').on('down', toMenu);
     this.add
-      .text(centerX, 830, t('retryHint', language), { fontSize: '16px', color: '#8a9099', fontFamily: FONT_FAMILY })
+      .text(centerX, 930, t('retryHint', language), { fontSize: '16px', color: '#8a9099', fontFamily: FONT_FAMILY })
       .setOrigin(0.5);
   }
 

@@ -39,12 +39,14 @@ export class VehicleSelectScene extends Phaser.Scene {
   private selectedIndex = 0;
   private cardFrames: Phaser.GameObjects.Rectangle[] = [];
   private unlockedIds: PlayableVehicleId[] = [];
+  private daily = false;
 
   constructor() {
     super('VehicleSelect');
   }
 
-  create(): void {
+  create(data?: { daily?: boolean }): void {
+    this.daily = data?.daily === true;
     const { language } = getSettings();
     const centerX = DISPLAY.width / 2;
     this.unlockedIds = getUnlockedIds();
@@ -59,6 +61,12 @@ export class VehicleSelectScene extends Phaser.Scene {
         fontFamily: FONT_FAMILY,
       })
       .setOrigin(0.5);
+
+    if (this.daily) {
+      this.add
+        .text(centerX, 118, t('dailyChallenge', language), { fontSize: '20px', color: '#ffee66', fontFamily: FONT_FAMILY })
+        .setOrigin(0.5);
+    }
 
     VEHICLE_IDS.forEach((id, index) => {
       const column = index % CARD.columns;
@@ -113,7 +121,7 @@ export class VehicleSelectScene extends Phaser.Scene {
 
   private startSelected(): void {
     const id = VEHICLE_IDS[this.selectedIndex];
-    if (this.unlockedIds.includes(id)) this.scene.start('Game', { vehicleId: id });
+    if (this.unlockedIds.includes(id)) this.scene.start('Game', { vehicleId: id, daily: this.daily });
   }
 
   private drawCard(id: PlayableVehicleId, x: number, top: number, language: Language, unlocked: boolean): void {
@@ -165,7 +173,7 @@ export class VehicleSelectScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true })
         .setName(`select-${id}-button`);
-      button.on('pointerup', () => this.scene.start('Game', { vehicleId: id }));
+      button.on('pointerup', () => this.scene.start('Game', { vehicleId: id, daily: this.daily }));
     } else {
       this.add
         .text(x, top + CARD.height - 30, `${t('locked', language)}: ${UNLOCKS[id]} ${t('starsNeeded', language)}`, {

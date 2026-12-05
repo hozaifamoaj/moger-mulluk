@@ -51,10 +51,12 @@ export class PauseScene extends Phaser.Scene {
     makeButton(590, t('restart', language), () => {
       // §3.2/§4.1: preserve the vehicle the player was running before the
       // restart, read off the still-live Game scene instance.
-      const vehicleId = (this.scene.get('Game') as GameScene).currentVehicleId;
+      const game = this.scene.get('Game') as GameScene;
+      const vehicleId = game.currentVehicleId;
+      const daily = game.currentDaily;
       this.scene.stop();
       this.scene.stop('Game');
-      this.scene.start('Game', { vehicleId });
+      this.scene.start('Game', { vehicleId, daily });
     });
 
     makeButton(660, t('quitToMenu', language), () => {
