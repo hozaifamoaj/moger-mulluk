@@ -10,6 +10,7 @@ export class SettingsScene extends Phaser.Scene {
   private soundButton!: Phaser.GameObjects.Text;
   private languageButton!: Phaser.GameObjects.Text;
   private nicknameButton!: Phaser.GameObjects.Text;
+  private ghostButton!: Phaser.GameObjects.Text;
   private backButton!: Phaser.GameObjects.Text;
 
   constructor() {
@@ -43,16 +44,23 @@ export class SettingsScene extends Phaser.Scene {
 
     this.nicknameButton = this.makeButton(480, '', () => void this.changeNickname());
 
-    this.backButton = this.makeButton(600, '', () => this.scene.start('Menu'));
+    this.ghostButton = this.makeButton(560, '', () => {
+      this.settings = { ...this.settings, ghost: !this.settings.ghost };
+      setSettings(this.settings);
+      this.refresh();
+    });
+
+    this.backButton = this.makeButton(680, '', () => this.scene.start('Menu'));
 
     this.refresh();
   }
 
   private refresh(): void {
-    const { sound, language, nickname } = this.settings;
+    const { sound, language, nickname, ghost } = this.settings;
     this.soundButton.setText(`${t('soundLabel', language)}: ${sound ? t('on', language) : t('off', language)}`);
     this.languageButton.setText(`${t('languageLabel', language)}: ${language === 'en' ? 'English' : 'বাংলা'}`);
     this.nicknameButton.setText(`${t('nicknameLabel', language)}: ${nickname ?? t('noNickname', language)}`);
+    this.ghostButton.setText(`${t('ghostLabel', language)}: ${ghost ? t('on', language) : t('off', language)}`);
     this.backButton.setText(t('back', language));
   }
 

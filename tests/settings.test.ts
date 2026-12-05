@@ -29,26 +29,33 @@ describe('settings', () => {
 
   it('returns the default settings when nothing has been stored yet', () => {
     globalThis.localStorage = fakeStorage();
-    expect(getSettings()).toEqual({ sound: true, language: 'en', nickname: null });
+    expect(getSettings()).toEqual({ sound: true, language: 'en', nickname: null, ghost: true });
   });
 
   it('round-trips a stored settings object', () => {
     globalThis.localStorage = fakeStorage();
-    setSettings({ sound: false, language: 'bn', nickname: 'Rafi' });
-    expect(getSettings()).toEqual({ sound: false, language: 'bn', nickname: 'Rafi' });
+    setSettings({ sound: false, language: 'bn', nickname: 'Rafi', ghost: false });
+    expect(getSettings()).toEqual({ sound: false, language: 'bn', nickname: 'Rafi', ghost: false });
+  });
+
+  it('turns the ghost on for settings saved before the option existed', () => {
+    const backing = fakeStorage();
+    backing.setItem('mm.settings', JSON.stringify({ sound: false, language: 'bn', nickname: 'Rafi' }));
+    globalThis.localStorage = backing;
+    expect(getSettings()).toEqual({ sound: false, language: 'bn', nickname: 'Rafi', ghost: true });
   });
 
   it('falls back to defaults when the stored value is corrupt JSON', () => {
     const backing = fakeStorage();
     backing.setItem('mm.settings', '{not json');
     globalThis.localStorage = backing;
-    expect(getSettings()).toEqual({ sound: true, language: 'en', nickname: null });
+    expect(getSettings()).toEqual({ sound: true, language: 'en', nickname: null, ghost: true });
   });
 
   it('falls back to defaults when the stored value has the wrong shape', () => {
     const backing = fakeStorage();
     backing.setItem('mm.settings', JSON.stringify({ sound: 'yes', language: 'fr' }));
     globalThis.localStorage = backing;
-    expect(getSettings()).toEqual({ sound: true, language: 'en', nickname: null });
+    expect(getSettings()).toEqual({ sound: true, language: 'en', nickname: null, ghost: true });
   });
 });

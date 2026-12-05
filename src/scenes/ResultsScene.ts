@@ -12,6 +12,7 @@ import { enqueuePending } from '../online/pending';
 import { showIdentityPrompt } from '../ui/identityPrompt';
 import pkg from '../../package.json';
 import { getDaily, recordDailyWin, saveDaily, todaysBest, visibleStreak } from '../daily';
+import { saveGhost, type GhostData } from '../ghost';
 
 export interface ResultsData {
   outcome: 'win' | 'fail';
@@ -28,6 +29,7 @@ export interface ResultsData {
   seed: number;
   vehicleId: PlayableVehicleId;
   dailyDay?: number | null; // set for daily challenge runs (Dhaka day number)
+  ghost?: GhostData; // recorded path of a won run
 }
 
 const LEADERBOARD_VEHICLES: readonly PlayableVehicleId[] = ['car', 'motorcycle'];
@@ -71,6 +73,7 @@ export class ResultsScene extends Phaser.Scene {
       if (data.score > best.score) {
         storage.set<BestResult>(key, { score: data.score, stars: data.stars });
         isNewBest = true;
+        if (data.ghost) saveGhost(data.vehicleId, null, data.ghost);
       }
       persistUnlocks(totalStars(getAllBests()));
     }
@@ -87,6 +90,7 @@ export class ResultsScene extends Phaser.Scene {
         daily = recorded.state;
         isNewDailyBest = recorded.isNewBest;
         saveDaily(daily);
+        if (isNewDailyBest && data.ghost) saveGhost(data.vehicleId, dailyDay, data.ghost);
       }
       const dailyBest = todaysBest(daily, dailyDay, data.vehicleId);
       dailyLines = [

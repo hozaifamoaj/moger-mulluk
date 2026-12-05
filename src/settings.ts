@@ -11,10 +11,12 @@ export interface Settings {
   sound: boolean;
   language: Language;
   nickname: string | null;
+  // Show the translucent ghost of your best run during a run.
+  ghost: boolean;
 }
 
 const SETTINGS_KEY = 'settings';
-const DEFAULT_SETTINGS: Settings = { sound: true, language: 'en', nickname: null };
+const DEFAULT_SETTINGS: Settings = { sound: true, language: 'en', nickname: null, ghost: true };
 
 function isValid(value: unknown): value is Settings {
   if (typeof value !== 'object' || value === null) return false;
@@ -22,13 +24,15 @@ function isValid(value: unknown): value is Settings {
   return (
     typeof v.sound === 'boolean' &&
     (v.language === 'en' || v.language === 'bn') &&
-    (v.nickname === null || typeof v.nickname === 'string')
+    (v.nickname === null || typeof v.nickname === 'string') &&
+    // Settings saved before the ghost option existed have no `ghost` field.
+    (v.ghost === undefined || typeof v.ghost === 'boolean')
   );
 }
 
 export function getSettings(): Settings {
   const stored = storage.get<unknown>(SETTINGS_KEY, DEFAULT_SETTINGS);
-  return isValid(stored) ? stored : DEFAULT_SETTINGS;
+  return isValid(stored) ? { ...DEFAULT_SETTINGS, ...stored } : DEFAULT_SETTINGS;
 }
 
 export function setSettings(settings: Settings): void {

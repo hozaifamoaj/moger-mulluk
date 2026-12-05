@@ -4,6 +4,7 @@ import { computeRoadEdges } from '../sim/road';
 import { Sim } from '../sim/sim';
 import { comboMultiplier } from '../sim/combo';
 import { dailySeed, dhakaDayNumber } from '../daily';
+import { GhostRecorder, ghostPoseAt, loadGhost, type GhostPose, type GhostTrack } from '../ghost';
 import { RouteMap, validateSegments } from '../sim/map';
 import { KeyboardInput } from '../ui/KeyboardInput';
 import { TouchInput } from '../ui/TouchInput';
@@ -74,6 +75,9 @@ const ROAD_SLICE = 24; // px: each road band is drawn as quads this long, follow
 const FINISH_BARRIER = { thickness: 40, stripe: 40, lineHeight: 36 } as const;
 const BLINK_INTERVAL_MS = 100; // §8.1: player sprite blinks while invulnerable
 const HEAT_FLASH_MS = 1000; // §10.1: heat stars flash this long after the level rises
+const GHOST_ALPHA = 0.35; // best-run ghost: see-through so it never hides traffic
+const GHOST_TINT = 0x66ccff;
+const GHOST_LINGER_SECONDS = 2; // ghost stays at its finish this long, then hides
 // §6: overbridge is a cosmetic-only structure (never collidable, §6/§8) drawn
 // as a translucent band spanning the full road width at the crossing's y.
 const OVERBRIDGE_VISUAL = { thickness: 24, alpha: 0.5, depth: 50 } as const;
@@ -97,6 +101,10 @@ export class GameScene extends Phaser.Scene {
   private map!: RouteMap;
   private vehicleId!: PlayableVehicleId;
   private dailyDay: number | null = null;
+  private ghostRecorder = new GhostRecorder();
+  private ghostTrack: GhostTrack | null = null;
+  private ghostSprite: Phaser.GameObjects.Sprite | null = null;
+  private readonly ghostPose: GhostPose = { x: 0, y: 0, heading: 0, ended: false };
   private vehicleConfig!: VehicleConfig;
   private language!: Language;
   private keyboardInput!: KeyboardInput;
@@ -188,6 +196,20 @@ export class GameScene extends Phaser.Scene {
     this.car = this.add
       .sprite(this.sim.state.player.x, this.sim.state.player.y, PLAYER_TEXTURE[this.vehicleId])
       .setOrigin(0.5);
+
+    // Ghost of the best run for this vehicle (or today's best daily run).
+    this.ghostRecorder = new GhostRecorder();
+    this.ghostRecorder.record(0, this.sim.state.player);
+    this.ghostTrack = getSettings().ghost ? loadGhost(this.vehicleId, this.dailyDay) : null;
+    this.ghostSprite = null;
+    if (this.ghostTrack) {
+      this.ghostSprite = this.add
+        .sprite(0, 0, PLAYER_TEXTURE[this.vehicleId])
+        .setOrigin(0.5)
+        .setAlpha(GHOST_ALPHA)
+        .setTint(GHOST_TINT)
+        .setDepth(5);
+    }
 
     this.createAmbientTraffic();
     updateSidePanels(language);
@@ -372,6 +394,7 @@ export class GameScene extends Phaser.Scene {
     const events: SimEvent[] = [];
     while (this.accumulatorMs >= stepMs) {
       events.push(...this.sim.step(SIM.stepSeconds, this.readInput()));
+      this.ghostRecorder.record(this.sim.state.stepCount, this.sim.state.player);
       this.accumulatorMs -= stepMs;
     }
 
@@ -462,6 +485,7 @@ export class GameScene extends Phaser.Scene {
       seed: this.sim.seed,
       vehicleId: this.vehicleId,
       dailyDay: this.dailyDay,
+      ghost: outcome === 'win' ? this.ghostRecorder.toData() : undefined,
     });
   }
 
@@ -514,11 +538,23 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  // Ghost playback follows sim time (steps), so it pauses with the sim.
+  private renderGhost(): void {
+    if (!this.ghostTrack || !this.ghostSprite) return;
+    const seconds = this.sim.state.stepCount * SIM.stepSeconds;
+    const pose = ghostPoseAt(this.ghostTrack, seconds, this.ghostPose);
+    const gone = pose.ended && seconds > this.ghostTrack.duration + GHOST_LINGER_SECONDS;
+    this.ghostSprite.setVisible(!gone);
+    this.ghostSprite.setPosition(this.screenX(pose.x, pose.y), pose.y);
+    this.ghostSprite.setRotation(pose.heading + roadHeading(pose.y, this.map.totalLength));
+  }
+
   private render(): void {
     const { player } = this.sim.state;
     this.car.setPosition(this.screenX(player.x, player.y), player.y);
     this.car.setRotation(player.heading + roadHeading(player.y, this.map.totalLength));
     this.car.setAlpha(this.blinkAlpha());
+    this.renderGhost();
 
     this.audio.setEngineIntensity(Math.abs(player.speed) / this.vehicleConfig.maxSpeed);
     this.renderTraffic();
