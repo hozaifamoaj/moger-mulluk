@@ -13,10 +13,12 @@ export interface Settings {
   nickname: string | null;
   // Show the translucent ghost of your best run during a run.
   ghost: boolean;
+  // Show short first-run hints (each appears once).
+  hints: boolean;
 }
 
 const SETTINGS_KEY = 'settings';
-const DEFAULT_SETTINGS: Settings = { sound: true, language: 'en', nickname: null, ghost: true };
+const DEFAULT_SETTINGS: Settings = { sound: true, language: 'en', nickname: null, ghost: true, hints: true };
 
 function isValid(value: unknown): value is Settings {
   if (typeof value !== 'object' || value === null) return false;
@@ -26,7 +28,8 @@ function isValid(value: unknown): value is Settings {
     (v.language === 'en' || v.language === 'bn') &&
     (v.nickname === null || typeof v.nickname === 'string') &&
     // Settings saved before the ghost option existed have no `ghost` field.
-    (v.ghost === undefined || typeof v.ghost === 'boolean')
+    (v.ghost === undefined || typeof v.ghost === 'boolean') &&
+    (v.hints === undefined || typeof v.hints === 'boolean')
   );
 }
 

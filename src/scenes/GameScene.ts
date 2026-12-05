@@ -4,6 +4,7 @@ import { computeRoadEdges } from '../sim/road';
 import { Sim } from '../sim/sim';
 import { comboMultiplier } from '../sim/combo';
 import { dailySeed, dhakaDayNumber } from '../daily';
+import { Coach, hintStringKey, loadSeenHints, saveSeenHints } from '../ui/coach';
 import { getChapter, pick, type Chapter, type ChapterId } from '../story/chapters';
 import { GhostRecorder, ghostPoseAt, loadGhost, type GhostPose, type GhostTrack } from '../ghost';
 import { RouteMap, validateSegments } from '../sim/map';
@@ -109,6 +110,8 @@ export class GameScene extends Phaser.Scene {
   private ringBroken = false;
   private storyCard: Phaser.GameObjects.Container | null = null;
   private ringText!: Phaser.GameObjects.Text;
+  private coach!: Coach;
+  private hintText!: Phaser.GameObjects.Text;
   private ghostRecorder = new GhostRecorder();
   private ghostTrack: GhostTrack | null = null;
   private ghostSprite: Phaser.GameObjects.Sprite | null = null;
@@ -358,6 +361,24 @@ export class GameScene extends Phaser.Scene {
 
     if (this.chapter) this.storyCard = this.createStoryCard(this.chapter);
 
+    // First-run hints: one at a time, each shown once (see src/ui/coach.ts).
+    this.coach = new Coach(loadSeenHints(), getSettings().hints, saveSeenHints);
+    this.hintText = this.add
+      .text(DISPLAY.width / 2, 330, '', {
+        fontSize: '22px',
+        color: '#ffee66',
+        backgroundColor: '#111317',
+        padding: { x: 16, y: 10 },
+        align: 'center',
+        wordWrap: { width: DISPLAY.width - 120 },
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(1500)
+      .setAlpha(0.92)
+      .setVisible(false);
+
     this.input.keyboard?.addKey('ESC').on('down', () => this.pauseGame());
     this.input.keyboard?.addKey('P').on('down', () => this.pauseGame());
 
@@ -424,6 +445,7 @@ export class GameScene extends Phaser.Scene {
 
     this.handleBrakeAudio();
     this.handleEvents(events);
+    this.updateHint();
     this.render();
   }
 
@@ -575,6 +597,16 @@ export class GameScene extends Phaser.Scene {
       duration: 800,
       onComplete: () => text.destroy(),
     });
+  }
+
+  private updateHint(): void {
+    const now = this.sim.state.stepCount * SIM.stepSeconds;
+    const hint = this.ended ? null : this.coach.update(this.sim.state, this.map, this.vehicleConfig.health, now);
+    if (hint === null) {
+      this.hintText.setVisible(false);
+      return;
+    }
+    this.hintText.setText(t(hintStringKey(hint, this.touchInput !== null), this.language)).setVisible(true);
   }
 
   // Ghost playback follows sim time (steps), so it pauses with the sim.
