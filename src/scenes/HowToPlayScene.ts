@@ -7,7 +7,7 @@ import { PEDESTRIAN_TEXTURE } from '../ui/sprites';
 import { HOW_TO_PLAY_SEEN_KEY } from './MenuScene';
 
 export interface HowToPlayData {
-  next?: 'Menu' | 'VehicleSelect';
+  next?: 'Menu' | 'VehicleSelect' | 'ChapterSelect';
 }
 
 const ICON_X = 70;

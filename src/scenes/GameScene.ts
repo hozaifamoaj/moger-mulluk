@@ -4,6 +4,7 @@ import { computeRoadEdges } from '../sim/road';
 import { Sim } from '../sim/sim';
 import { comboMultiplier } from '../sim/combo';
 import { dailySeed, dhakaDayNumber } from '../daily';
+import { getChapter, pick, type Chapter, type ChapterId } from '../story/chapters';
 import { GhostRecorder, ghostPoseAt, loadGhost, type GhostPose, type GhostTrack } from '../ghost';
 import { RouteMap, validateSegments } from '../sim/map';
 import { KeyboardInput } from '../ui/KeyboardInput';
@@ -22,6 +23,7 @@ const MAP_URL = 'assets/maps/mohakhali-banani.json';
 // §3.5: a brief non-interactive delay before the sim starts stepping — the
 // timer (which only advances inside Sim.step) correctly doesn't count it.
 const COUNTDOWN_SECONDS = 3;
+const CHAPTER_COUNTDOWN_SECONDS = 5; // story runs: time to read the intro card (the sim clock is not running)
 // How long "GO!" stays on screen once the sim has started (the timer starts
 // at GO, not before).
 const GO_FLASH_SECONDS = 0.8;
@@ -94,6 +96,8 @@ export interface GameSceneData {
   vehicleId?: PlayableVehicleId;
   // Daily challenge: seed comes from today's Dhaka date instead of the clock.
   daily?: boolean;
+  // Story chapter: intro card during the countdown, outcome lines on Results.
+  chapter?: ChapterId;
 }
 
 export class GameScene extends Phaser.Scene {
@@ -101,6 +105,10 @@ export class GameScene extends Phaser.Scene {
   private map!: RouteMap;
   private vehicleId!: PlayableVehicleId;
   private dailyDay: number | null = null;
+  private chapter: Chapter | null = null;
+  private ringBroken = false;
+  private storyCard: Phaser.GameObjects.Container | null = null;
+  private ringText!: Phaser.GameObjects.Text;
   private ghostRecorder = new GhostRecorder();
   private ghostTrack: GhostTrack | null = null;
   private ghostSprite: Phaser.GameObjects.Sprite | null = null;
@@ -154,7 +162,10 @@ export class GameScene extends Phaser.Scene {
     // non-falsy defaults must be reset explicitly here.
     this.isPaused = false;
     this.ended = false;
-    this.countdownRemaining = COUNTDOWN_SECONDS;
+    this.chapter = data?.chapter ? getChapter(data.chapter) : null;
+    this.ringBroken = false;
+    this.storyCard = null;
+    this.countdownRemaining = this.chapter ? CHAPTER_COUNTDOWN_SECONDS : COUNTDOWN_SECONDS;
     this.goFlashRemaining = GO_FLASH_SECONDS;
     this.accumulatorMs = 0;
     this.wasBraking = false;
@@ -300,6 +311,12 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(1000);
 
+    this.ringText = this.add
+      .text(DISPLAY.width / 2, 122, '', { ...HUD_FONT_BOLD, fontSize: '22px', color: '#ffee66' })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(1000);
+
     this.bestText = this.add
       .text(DISPLAY.width - 12, 56, '', { ...HUD_FONT_BOLD, fontSize: '20px', color: '#ffee66' })
       .setOrigin(1, 0)
@@ -338,6 +355,8 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(2000);
+
+    if (this.chapter) this.storyCard = this.createStoryCard(this.chapter);
 
     this.input.keyboard?.addKey('ESC').on('down', () => this.pauseGame());
     this.input.keyboard?.addKey('P').on('down', () => this.pauseGame());
@@ -380,6 +399,11 @@ export class GameScene extends Phaser.Scene {
       // The first frame that crosses zero must not step the sim with the
       // leftover frame time: the clock starts exactly at GO.
       return;
+    }
+
+    if (this.storyCard) {
+      this.storyCard.destroy();
+      this.storyCard = null;
     }
 
     // "GO!" overlays the first moments of the run; the sim is already live.
@@ -441,6 +465,15 @@ export class GameScene extends Phaser.Scene {
         this.showFloatingText(t('roadblockAhead', this.language), COLORS.pedestrianHitText);
         this.audio.playRoadblockWarning();
       }
+      if (
+        event.type === 'vehicleCollision' &&
+        this.chapter?.ring &&
+        !this.ringBroken &&
+        (event.collisionClass === 'collision' || event.collisionClass === 'highSpeed')
+      ) {
+        this.ringBroken = true;
+        this.showFloatingText(t('ringDropped', this.language), COLORS.pedestrianHitText);
+      }
       if (event.type === 'vehicleCollision') this.audio.playCrash(event.collisionClass === 'scrape' ? 'light' : 'heavy');
       if (event.type === 'finish') this.endRun('win');
       if (event.type === 'fail') this.endRun('fail', event.failReason);
@@ -485,6 +518,8 @@ export class GameScene extends Phaser.Scene {
       seed: this.sim.seed,
       vehicleId: this.vehicleId,
       dailyDay: this.dailyDay,
+      chapterId: this.chapter?.id ?? null,
+      ringBroken: this.ringBroken,
       ghost: outcome === 'win' ? this.ghostRecorder.toData() : undefined,
     });
   }
@@ -505,6 +540,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   // Read by PauseScene's Restart button so a daily run restarts as a daily run.
+  get currentChapter(): ChapterId | null {
+    return this.chapter?.id ?? null;
+  }
+
   get currentDaily(): boolean {
     return this.dailyDay !== null;
   }
@@ -547,6 +586,30 @@ export class GameScene extends Phaser.Scene {
     this.ghostSprite.setVisible(!gone);
     this.ghostSprite.setPosition(this.screenX(pose.x, pose.y), pose.y);
     this.ghostSprite.setRotation(pose.heading + roadHeading(pose.y, this.map.totalLength));
+  }
+
+  // Story intro: shown over the road while the countdown runs.
+  private createStoryCard(chapter: Chapter): Phaser.GameObjects.Container {
+    const width = DISPLAY.width - 80;
+    const lines = chapter.intro.map((line) => pick(line, this.language)).join('\n\n');
+    const title = this.add
+      .text(0, -150, pick(chapter.title, this.language), { fontSize: '40px', color: '#ffee66', fontFamily: FONT_FAMILY })
+      .setOrigin(0.5);
+    const body = this.add
+      .text(0, -60, lines, {
+        fontSize: '24px',
+        color: '#ffffff',
+        align: 'center',
+        wordWrap: { width: width - 60 },
+        lineSpacing: 6,
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0);
+    const panel = this.add.rectangle(0, 0, width, 420, 0x111317, 0.85).setStrokeStyle(2, 0xffee66);
+    return this.add
+      .container(DISPLAY.width / 2, DISPLAY.height * 0.36, [panel, title, body])
+      .setScrollFactor(0)
+      .setDepth(1900);
   }
 
   private render(): void {
@@ -666,6 +729,13 @@ export class GameScene extends Phaser.Scene {
     this.heatText.setText('★'.repeat(heatLevel) + '☆'.repeat(HEAT.maxLevel - heatLevel));
     const flashing = this.time.now < this.heatFlashUntilMs;
     this.heatText.setAlpha(flashing && Math.floor(this.time.now / BLINK_INTERVAL_MS) % 2 === 0 ? 0.3 : heatLevel === 0 ? 0.5 : 1);
+
+    if (this.chapter?.ring) {
+      this.ringText.setText(
+        `${t('ringLabel', this.language)}: ${this.ringBroken ? t('ringLost', this.language) : t('ringSafe', this.language)}`,
+      );
+      this.ringText.setColor(this.ringBroken ? '#ff6666' : '#ffee66');
+    }
 
     const { count: comboCount } = this.sim.state.combo;
     this.comboText.setText(

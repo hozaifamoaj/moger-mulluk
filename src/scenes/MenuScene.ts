@@ -71,8 +71,24 @@ export class MenuScene extends Phaser.Scene {
       )
       .setOrigin(0.5);
 
+    const storyButton = this.add
+      .text(centerX, 795, t('story', language), {
+        fontSize: '26px',
+        color: '#ffffff',
+        backgroundColor: '#7a4a2a',
+        padding: { x: 24, y: 10 },
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true })
+      .setName('story-button');
+    storyButton.on('pointerup', () => {
+      if (storage.get<boolean>(HOW_TO_PLAY_SEEN_KEY, false)) this.scene.start('ChapterSelect');
+      else this.scene.start('HowToPlay', { next: 'ChapterSelect' });
+    });
+
     const howButton = this.add
-      .text(centerX, 795, t('howToPlay', language), {
+      .text(centerX, 865, t('howToPlay', language), {
         fontSize: '26px',
         color: '#ffffff',
         backgroundColor: '#444444',
@@ -84,7 +100,7 @@ export class MenuScene extends Phaser.Scene {
     howButton.on('pointerup', () => this.scene.start('HowToPlay', { next: 'Menu' }));
 
     const settingsButton = this.add
-      .text(centerX, 865, t('settings', language), {
+      .text(centerX, 935, t('settings', language), {
         fontSize: '26px',
         color: '#ffffff',
         backgroundColor: '#444444',
@@ -100,7 +116,7 @@ export class MenuScene extends Phaser.Scene {
     // (CLAUDE.md rule 12: missing env vars disable online features cleanly).
     if (getClient()) {
       const leaderboardButton = this.add
-        .text(centerX, 935, t('leaderboard', language), {
+        .text(centerX, 1005, t('leaderboard', language), {
           fontSize: '26px',
           color: '#ffffff',
           backgroundColor: '#444444',
@@ -116,7 +132,7 @@ export class MenuScene extends Phaser.Scene {
     // see the on-screen buttons directly instead.
     if (!this.sys.game.device.input.touch) {
       this.add
-        .text(centerX, 1010, t('controlsHint', language), {
+        .text(centerX, 1080, t('controlsHint', language), {
           fontSize: '18px',
           color: '#cccccc',
           fontFamily: FONT_FAMILY,

@@ -13,6 +13,16 @@ import { showIdentityPrompt } from '../ui/identityPrompt';
 import pkg from '../../package.json';
 import { getDaily, recordDailyWin, saveDaily, todaysBest, visibleStreak } from '../daily';
 import { saveGhost, type GhostData } from '../ghost';
+import {
+  getChapter,
+  getStory,
+  isUnlocked,
+  nextChapter,
+  pick,
+  saveStory,
+  withCompleted,
+  type ChapterId,
+} from '../story/chapters';
 
 export interface ResultsData {
   outcome: 'win' | 'fail';
@@ -30,6 +40,8 @@ export interface ResultsData {
   vehicleId: PlayableVehicleId;
   dailyDay?: number | null; // set for daily challenge runs (Dhaka day number)
   ghost?: GhostData; // recorded path of a won run
+  chapterId?: ChapterId | null; // set for story chapter runs
+  ringBroken?: boolean; // chapter with a ring: lost on a real collision
 }
 
 const LEADERBOARD_VEHICLES: readonly PlayableVehicleId[] = ['car', 'motorcycle'];
@@ -99,6 +111,25 @@ export class ResultsScene extends Phaser.Scene {
       ];
     }
 
+    // Story chapter: record the win (which unlocks the next chapter) and pick the outcome line.
+    const chapterId = data.chapterId ?? null;
+    const chapter = chapterId === null ? null : getChapter(chapterId);
+    let nextOpen: ChapterId | null = null;
+    if (chapter) {
+      let story = getStory();
+      if (data.outcome === 'win') {
+        story = withCompleted(story, chapter.id);
+        saveStory(story);
+      }
+      const following = nextChapter(chapter.id);
+      if (data.outcome === 'win' && following && isUnlocked(following.id, story)) nextOpen = following.id;
+    }
+    const outro = chapter
+      ? data.outcome === 'win'
+        ? pick(data.ringBroken && chapter.winRingLost ? chapter.winRingLost : chapter.win, language)
+        : pick(chapter.fail[data.failReason ?? 'time'], language)
+      : null;
+
     const title = data.outcome === 'win' ? t('finish', language) : t(FAIL_REASON_LABEL[data.failReason ?? 'time'], language);
     this.add
       .text(centerX, 150, title, {
@@ -114,15 +145,17 @@ export class ResultsScene extends Phaser.Scene {
 
     // How stars are earned, so the empty stars aren't a mystery.
     const starsHelp =
-      data.outcome === 'win'
+      outro !== null
+        ? outro
+        : data.outcome === 'win'
         ? t('howStars', language)
             .replace('{two}', String(SCORING.twoStarThreshold))
             .replace('{three}', String(SCORING.threeStarThreshold))
         : t('failNoStars', language);
     this.add
       .text(centerX, 252, starsHelp, {
-        fontSize: '16px',
-        color: '#aab0b8',
+        fontSize: outro !== null ? '18px' : '16px',
+        color: outro !== null ? '#ffee66' : '#aab0b8',
         align: 'center',
         wordWrap: { width: DISPLAY.width - 80 },
         fontFamily: FONT_FAMILY,
@@ -142,7 +175,7 @@ export class ResultsScene extends Phaser.Scene {
       ...dailyLines,
     ];
     this.add
-      .text(centerX, 310, lines.join('\n'), {
+      .text(centerX, outro !== null ? 336 : 310, lines.join('\n'), {
         fontSize: '22px',
         color: '#ffffff',
         align: 'center',
@@ -173,10 +206,18 @@ export class ResultsScene extends Phaser.Scene {
         .on('pointerup', onClick);
     };
 
-    const retry = () => this.scene.start('Game', { vehicleId: data.vehicleId, daily: dailyDay !== null });
+    const retry = () => this.scene.start('Game', { vehicleId: data.vehicleId, daily: dailyDay !== null, chapter: chapterId ?? undefined });
     const toMenu = () => this.scene.start('Menu');
     makeButton(750, t('retry', language), retry);
-    makeButton(810, t('changeVehicle', language), () => this.scene.start('VehicleSelect', { daily: dailyDay !== null }));
+    if (chapter) {
+      makeButton(810, nextOpen ? t('nextChapter', language) : t('chaptersButton', language), () =>
+        nextOpen
+          ? this.scene.start('Game', { vehicleId: 'car', chapter: nextOpen })
+          : this.scene.start('ChapterSelect'),
+      );
+    } else {
+      makeButton(810, t('changeVehicle', language), () => this.scene.start('VehicleSelect', { daily: dailyDay !== null }));
+    }
     makeButton(870, t('menu', language), toMenu);
 
     // Keyboard: Enter or R retries straight away, Esc goes back to the menu.

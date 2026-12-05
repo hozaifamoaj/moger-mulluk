@@ -54,9 +54,10 @@ export class PauseScene extends Phaser.Scene {
       const game = this.scene.get('Game') as GameScene;
       const vehicleId = game.currentVehicleId;
       const daily = game.currentDaily;
+      const chapter = game.currentChapter ?? undefined;
       this.scene.stop();
       this.scene.stop('Game');
-      this.scene.start('Game', { vehicleId, daily });
+      this.scene.start('Game', { vehicleId, daily, chapter });
     });
 
     makeButton(660, t('quitToMenu', language), () => {
